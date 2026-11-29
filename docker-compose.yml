@@ -1,0 +1,16 @@
+services:
+  chatbot:
+    build: .
+    container_name: remasland-chatbot
+    restart: unless-stopped            # يشتغل تاني لوحده بعد أي وقوع أو restart للسيرفر
+    ports:
+      - "5000:5000"                    # لو فيه reverse proxy على نفس السيرفر خليها "127.0.0.1:5000:5000"
+    env_file: .env                     # الأسرار بتتقرا من هنا، مش بتتحط جوه الصورة
+    environment:
+      MENU_FILE: /app/menu/menu.xlsx   # المنيو برا الصورة
+    volumes:
+      - ./menu:/app/menu:ro            # لتحديث الأسعار: استبدل menu/menu.xlsx (من غير rebuild)
+      - chatbot_logs:/app/logs         # سجل الأسئلة وكاش الموقع (بيفضل بعد أي تحديث)
+
+volumes:
+  chatbot_logs:

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>لوحة متابعة ريماس لاند</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+  <!-- url_for بتبني رابط ملف الـ CSS اللي في فولدر static -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+<main>
+
+  <!-- شريط التحديث: برا live-content علشان مايتبدلش مع كل تحديث -->
+  <div class="toolbar">
+    <label><input type="checkbox" id="auto-refresh" checked> تحديث تلقائي</label>
+    <button type="button" id="refresh-now">حدّث الآن</button>
+    <span id="refresh-status" aria-live="polite"></span>
+  </div>
+
+  <!-- كل اللي جوه الـ div ده بيتبدل لما الصفحة تتحدث -->
+  <div id="live-content">
+
+  <!--
+    ملحوظة عن علامات Jinja (اللي بين الأقواس):
+    {% raw %}{{ ... }}{% endraw %}  يطبع قيمة جاية من dashboard.py
+    {% raw %}{% ... %}{% endraw %}  أوامر زي if و for، مش بتطبع حاجة
+    (الـ raw دي علشان Jinja ماتحاولش تنفذ الأمثلة اللي هنا)
+  -->
+
+  <!-- العنوان + أزرار الفلتر (الكل / الموقع / واتساب) -->
+  <header>
+    <h1>الأسئلة اللي البوت معرفش يرد عليها</h1>
+    <nav aria-label="القناة">
+      <!-- زرار "الكل": بيبقى هو المختار لو مفيش قناة متحددة -->
+      <a href="{{ url_for('dashboard.dashboard') }}"
+         {% if not selected_channel %}aria-current="page"{% endif %}>الكل ({{ all_questions_count }})</a>
+
+      <!-- زرار لكل قناة. channel_key = web أو whatsapp، channel_name = الاسم بالعربي -->
+      {% for channel_key, channel_name in channel_names.items() if channel_counts[channel_key] > 0 %}
+      <a href="{{ url_for('dashboard.dashboard', channel=channel_key) }}"
+         {% if selected_channel == channel_key %}aria-current="page"{% endif %}>{{ channel_name }} ({{ channel_counts[channel_key] }})</a>
+      {% endfor %}
+    </nav>
+  </header>
+
+  <!-- الأرقام السريعة -->
+  <div class="summary">
+    <div class="summary-item"><span class="summary-number">{{ total_questions }}</span><span class="summary-label">إجمالي الأسئلة</span></div>
+    <div class="summary-item"><span class="summary-number">{{ today_count }}</span><span class="summary-label">النهاردة</span></div>
+    <div class="summary-item"><span class="summary-number">{{ week_count }}</span><span class="summary-label">آخر 7 أيام</span></div>
+    <div class="summary-item"><span class="summary-number">{{ repeated_count }}</span><span class="summary-label">أسئلة اتكررت</span></div>
+  </div>
+
+  <!-- الرسم + أكتر الأسئلة تكراراً -->
+  <div class="two-columns">
+    <section>
+      <h2>الأسئلة في آخر 14 يوم</h2>
+      <!--
+        daily_counts قائمة جاية من البايثون، والفلتر tojson بيحولها لنص JSON
+        وبيحطها في data-daily-counts. ملف dashboard.js بيقراها ويرسم الأعمدة.
+      -->
+      <div class="chart" id="chart" data-daily-counts='{{ daily_counts|tojson }}'
+           role="img" aria-label="عدد الأسئلة غير المجابة يومياً"></div>
+    </section>
+
+    <section>
+      <h2>أكتر أسئلة اتكررت</h2>
+      {% if top_questions %}
+      <ol>
+        {% for question in top_questions %}
+        <li>{{ question.text }}<small class="repeat-count">×{{ question.count }}</small></li>
+        {% endfor %}
+      </ol>
+      <p class="small-note">الأسئلة دي أولى بإنك تضيفها كرد جاهز في intents.py</p>
+      {% else %}
+      <p class="empty-message">لسه مفيش أسئلة اتسجلت.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- أسباب الفشل -->
+  <section class="space-above">
+    <h2>ليه البوت معرفش يرد؟</h2>
+    {% if failure_reasons %}
+    <ul class="reasons-list">
+      {% for reason in failure_reasons %}
+      <li>
+        <strong>{{ reason.count }}</strong> {{ reason.name }}
+        {% if reason.hint %} — <span class="small-note">{{ reason.hint }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty-message">مفيش بيانات.</p>
+    {% endif %}
+  </section>
+
+  <!-- جدول آخر الأسئلة -->
+  <section>
+    <h2>آخر الأسئلة</h2>
+    {% if latest_questions %}
+    <input type="search" id="search-box" placeholder="دور في الأسئلة...">
+    <div class="table-scroll">
+      <table id="questions-table">
+        <thead>
+          <tr><th>التاريخ</th><th>الوقت</th><th>القناة</th><th>العميل</th><th>السؤال</th><th>السبب</th></tr>
+        </thead>
+        <tbody>
+          {% for question in latest_questions %}
+          <tr>
+            <td>{{ question.date.strftime('%Y-%m-%d') }}</td>
+            <td>{{ question.time }}</td>
+            <td><span class="channel-badge">{{ channel_names.get(question.channel, question.channel) }}</span></td>
+            <td>{{ question.customer }}</td>
+            <td>{{ question.text }}</td>
+            <td>{{ question.reason_name }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="empty-message" id="no-results-message" hidden>مفيش سؤال بالكلمة دي.</p>
+    {% else %}
+    <p class="empty-message">لسه مفيش أسئلة اتسجلت.</p>
+    {% endif %}
+  </section>
+
+  </div>
+</main>
+
+<!-- defer: المتصفح يبني الصفحة الأول وبعدين يشغل الـ JS -->
+<script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+</body>
+</html>

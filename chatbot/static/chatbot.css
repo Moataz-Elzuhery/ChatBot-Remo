@@ -1,0 +1,129 @@
+/* ويدجت الشات - ريماس لاند */
+
+/* ============================================================
+   ألوان الهوية: لو عايز تغير شكل الويدجت غيّر القيم دي بس.
+   باقي الملف كله بيقرا منها، فمفيش ألوان تانية مكتوبة تحت.
+   ============================================================ */
+:root {
+  --rb-bg: #0f1a2e;          /* خلفية صندوق الشات */
+  --rb-panel: #1b3a44;       /* فقاعة رد البوت */
+  --rb-user: #2e3192;        /* فقاعة رسالة العميل */
+  --rb-accent: #5ef2c9;      /* لون التمييز: زرار الشات والعنوان والروابط */
+  --rb-on-accent: #0f1a2e;   /* لون الكلام/الأيقونة اللي فوق لون التمييز */
+  --rb-text: #f2f7f9;        /* لون الكلام */
+  --rb-input-bg: #ffffff;    /* خلفية خانة الكتابة */
+  --rb-input-text: #1a1a1a;  /* لون الكتابة جوه الخانة */
+}
+
+/* ---------- زرار فتح الشات ---------- */
+#rb-launcher {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--rb-accent);
+  color: var(--rb-on-accent);
+  font-size: 26px;
+  cursor: pointer;
+  /* التوهج بيتحسب من لون التمييز تلقائي */
+  box-shadow: 0 0 22px color-mix(in srgb, var(--rb-accent) 45%, transparent);
+  z-index: 9999;
+}
+
+/* ---------- صندوق الشات ---------- */
+#rb-box {
+  position: fixed;
+  bottom: 90px;
+  left: 20px;
+  width: 330px;
+  max-width: calc(100vw - 40px);
+  height: 430px;
+  display: none;
+  flex-direction: column;
+  background: var(--rb-bg);
+  border-radius: 14px;
+  overflow: hidden;
+  direction: rtl;
+  font-family: "Cairo", "Tahoma", sans-serif;
+  box-shadow: 0 10px 35px rgba(0, 0, 0, .35);
+  z-index: 9999;
+}
+#rb-box.open { display: flex; }
+
+/* ---------- الهيدر ---------- */
+.rb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  color: var(--rb-accent);
+  font-weight: 700;
+  border-bottom: 1px solid color-mix(in srgb, var(--rb-accent) 20%, transparent);
+}
+.rb-head button {
+  background: none;
+  border: 0;
+  color: var(--rb-accent);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+/* ---------- الرسايل ---------- */
+#rb-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rb-msg {
+  max-width: 85%;
+  padding: 9px 13px;
+  border-radius: 12px;
+  line-height: 1.7;
+  font-size: 14px;
+  color: var(--rb-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rb-msg a { color: var(--rb-accent); }
+.rb-bot { background: var(--rb-panel); align-self: flex-start; }
+.rb-user { background: var(--rb-user); align-self: flex-end; }
+
+.rb-typing { opacity: .7; letter-spacing: 2px; }
+
+/* ---------- خانة الكتابة ---------- */
+.rb-form { display: flex; background: var(--rb-input-bg); }
+.rb-form input {
+  flex: 1;
+  border: 0;
+  padding: 13px 14px;
+  background: transparent;
+  color: var(--rb-input-text);
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.rb-form input::placeholder { color: color-mix(in srgb, var(--rb-input-text) 55%, transparent); }
+.rb-form button {
+  width: 56px;
+  border: 0;
+  background: var(--rb-accent);
+  color: var(--rb-on-accent);
+  font-size: 18px;
+  cursor: pointer;
+}
+.rb-form button:disabled { opacity: .5; cursor: default; }
+
+/* ---------- التركيز بالكيبورد ---------- */
+#rb-launcher:focus-visible,
+.rb-head button:focus-visible,
+.rb-form button:focus-visible {
+  outline: 3px solid var(--rb-text);
+  outline-offset: 2px;
+}

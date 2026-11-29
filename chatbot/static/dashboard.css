@@ -1,0 +1,196 @@
+/* شكل صفحة الداشبورد - ريماس لاند */
+
+/* ---------- الألوان (بنغيرها من هنا بس) ---------- */
+:root {
+  --ink: #0f1a2e;     /* لون الكلام */
+  --muted: #5b6b82;   /* كلام باهت */
+  --line: #dde4ee;    /* الخطوط */
+  --bg: #f3f6fb;      /* خلفية الصفحة */
+  --panel: #ffffff;   /* خلفية الصناديق */
+  --brand: #2e3192;   /* لون الموقع الأساسي */
+  --accent: #0e9f86;  /* لون التمييز */
+}
+
+/* لو جهاز العميل على الوضع الداكن */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e8eef7;
+    --muted: #93a4bd;
+    --line: #26364f;
+    --bg: #0b1424;
+    --panel: #12203a;
+    --brand: #8c92ff;
+    --accent: #5ef2c9;
+  }
+}
+
+/* ---------- الأساسيات ---------- */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Cairo, sans-serif;
+  line-height: 1.7;
+}
+
+main {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+
+h1 { font-size: 1.5rem; margin: 0; }
+h2 { font-size: 1.05rem; margin: 0 0 12px; }
+
+/* ---------- الهيدر وأزرار الفلتر ---------- */
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+nav { display: flex; gap: 6px; }
+
+nav a {
+  padding: 4px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: .9rem;
+}
+
+/* الزرار المختار */
+nav a[aria-current="page"] {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- الأرقام السريعة ---------- */
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+.summary-item { padding: 14px 18px; border-inline-start: 1px solid var(--line); }
+.summary-item:first-child { border-inline-start: 0; }
+.summary-number { display: block; font-size: 1.9rem; line-height: 1.2; color: var(--brand); }
+.summary-label { color: var(--muted); font-size: .85rem; }
+
+/* ---------- الصناديق ---------- */
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 20px;
+}
+
+.space-above { margin-top: 20px; }
+
+/* عمودين جنب بعض، وعلى الموبايل واحد تحت التاني */
+.two-columns { display: grid; grid-template-columns: 3fr 2fr; gap: 20px; }
+.two-columns section { margin: 0; }
+
+@media (max-width: 760px) {
+  .two-columns { grid-template-columns: 1fr; }
+  .two-columns section { margin-bottom: 20px; }
+}
+
+/* ---------- رسم الأعمدة (الـ JS بيعمل العناصر دي) ---------- */
+.chart { display: flex; align-items: flex-end; gap: 6px; height: 170px; }
+
+.chart-day {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  font-size: .72rem;
+  color: var(--muted);
+}
+
+.chart-day .chart-bar {
+  display: block;
+  width: 100%;
+  max-width: 34px;
+  min-height: 2px;
+  background: var(--brand);
+  border-radius: 4px 4px 0 0;
+  opacity: .85;
+}
+
+.chart-day .chart-count { font-style: normal; font-weight: 600; color: var(--ink); }
+
+/* عمود النهاردة */
+.chart-day.is-today .chart-bar { background: var(--accent); opacity: 1; }
+
+/* ---------- قائمة الأسئلة المتكررة ---------- */
+ol { margin: 0; padding-inline-start: 20px; }
+ol li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+ol li:last-child { border: 0; }
+.repeat-count { color: var(--accent); font-weight: 700; margin-inline-start: 6px; }
+
+/* ---------- أسباب الفشل ---------- */
+.reasons-list { padding: 0; }
+.reasons-list li { list-style: none; padding: 6px 0; }
+.reasons-list b { color: var(--brand); }
+
+/* ---------- البحث والجدول ---------- */
+#search-box {
+  width: 100%;
+  max-width: 320px;
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: inherit;
+}
+
+.table-scroll { overflow-x: auto; } /* الجدول يتحرك يمين وشمال على الموبايل */
+
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: start; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+
+.channel-badge {
+  display: inline-block;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: .8rem;
+  white-space: nowrap;
+}
+
+/* ---------- كلام صغير ---------- */
+.small-note { color: var(--muted); font-size: .85rem; margin: 8px 0 0; }
+.empty-message { color: var(--muted); padding: 8px 0; }
+
+/* ---------- شريط التحديث التلقائي ---------- */
+.toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; font-size: .9rem; color: var(--muted); }
+.toolbar button {
+  padding: 3px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: inherit;
+  cursor: pointer;
+}
+.toolbar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
