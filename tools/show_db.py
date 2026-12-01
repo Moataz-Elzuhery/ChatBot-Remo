@@ -22,4 +22,14 @@ with closing(store.connect()) as db:
     for r in db.execute("SELECT ts, channel, user, text, reason FROM questions WHERE reason != 'gemini_answer' ORDER BY id DESC LIMIT 10"):
         print(f"  {r['ts']} | {r['channel']:<8} | {r['user'][:12]:<12} | {r['reason']:<10} | {r['text']}")
 
-print("\nملحوظة: الأسئلة اللي Gemini جاوب عليها مش بتتسجل هنا، لأن البوت لسه مابيتعلمش منها (المرحلة 3).")
+    print("\nقاعدة المعرفة (الإجابات المعتمدة):")
+    kb = store.list_kb()
+    for e in kb:
+        print(f"  {'✔' if e['active'] else '✖'} اتستخدمت {e['hits']:<3} مرة | {e['question']}")
+    if not kb:
+        print("  لسه مفيش إجابات معتمدة.")
+
+    queue = store.list_clusters("open", "gemini")
+    print(f"\nردود Gemini في انتظار المراجعة: {len(queue)} (مش معرفة إلا لو اتعتمدت)")
+    for c in queue[:5]:
+        print(f"  ×{c['count']:<3} {c['label']}")

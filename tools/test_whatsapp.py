@@ -1,4 +1,3 @@
-# بيفحص توكن واتساب ويقولك المشكلة فين (من غير ما يطبع التوكن).   python tools/test_whatsapp.py
 import sys
 from pathlib import Path
 
