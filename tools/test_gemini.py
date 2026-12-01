@@ -1,5 +1,3 @@
-# بيجرب كل موديلات فلاش النصية المتاحة لمفتاحك ويقولك أنهي شغال دلوقتي.
-# التشغيل:  python tools/test_gemini.py
 import sys
 import time
 from pathlib import Path

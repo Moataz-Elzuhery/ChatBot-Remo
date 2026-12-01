@@ -1,5 +1,3 @@
-# بيجيب معلومات الشركة من موقع remaslandeg.com ويحتفظ بيها في كاش، علشان Gemini يرد منها.
-# الجلب بيحصل في الخلفية (thread) علشان رد العميل مايستناش الموقع.
 import html
 import json
 import threading

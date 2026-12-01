@@ -1,5 +1,3 @@
-# ذاكرة المحادثة: كل عميل (user_id) ليه جلسة مستقلة.
-# الجلسة بتتنسي بعد 30 دقيقة من آخر رسالة، وبتتمسح لو السيرفر اتعمله restart.
 import threading
 import time
 from collections import deque

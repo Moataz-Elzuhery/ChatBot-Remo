@@ -6,8 +6,6 @@ from chatbot.config import GEMINI_API_KEY, GEMINI_MODELS, GEMINI_TIMEOUT, GEMINI
 from chatbot.data.company_info import COMPANY_INFO, build_system_prompt
 from chatbot.services.website_knowledge import get_knowledge
 
-# أكواد معناها "مشكلة مؤقتة عند جوجل أو الحصة خلصت": بنجرب موديل تاني
-# (كل موديل ليه حصة مجانية لوحده، فالتنقل بينهم بيزود الحصة المتاحة)
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 _working_model = None  # آخر موديل اشتغل، علشان نبدأ بيه المرة الجاية

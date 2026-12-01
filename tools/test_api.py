@@ -1,5 +1,3 @@
-# بيجرب الـ API من أي جهاز على الشبكة (أو من برا).
-# التشغيل:  python tools/test_api.py http://SERVER:5000 "بكام الزبادي اليوناني"
 import sys
 
 import requests

@@ -1,4 +1,3 @@
-"""ذاكرة محادثات قصيرة لكل عميل. تحفظ آخر الرسائل في SQLite عبر إعادة تشغيل السيرفر."""
 import sqlite3
 import threading
 from pathlib import Path

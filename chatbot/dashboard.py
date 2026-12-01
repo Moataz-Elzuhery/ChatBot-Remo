@@ -1,4 +1,3 @@
-# داشبورد بسيط: بيقرا ملف الإكسل بتاع الأسئلة غير المجابة ويعرضها في صفحة /dashboard
 import hmac
 import os
 from collections import Counter

@@ -1,5 +1,3 @@
-# بيجيب معلومات الموقع ويطبعها زي ما Gemini هيشوفها، علشان تراجعها.
-# التشغيل:  python tools/show_website_knowledge.py
 import sys
 from pathlib import Path
 

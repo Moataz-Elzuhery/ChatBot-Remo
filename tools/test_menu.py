@@ -1,5 +1,3 @@
-# بتجرب البحث في المنيو من التيرمينال: اكتب سؤال وشوف البوت لقى إيه.
-# التشغيل:  python tools/test_menu.py            (أو: python tools/test_menu.py "بكام الزبادي اليوناني")
 import sys
 from pathlib import Path
 

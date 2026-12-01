@@ -1,4 +1,3 @@
-# بيسجل الأسئلة اللي البوت معرفش يرد عليها في ملف Excel
 import csv
 import threading
 from datetime import datetime

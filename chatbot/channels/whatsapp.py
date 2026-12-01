@@ -1,4 +1,3 @@
-# قناة الواتساب: واتساب بيبعت الرسايل هنا، والبوت بيرد عن طريق API
 import hashlib
 import hmac
 import threading

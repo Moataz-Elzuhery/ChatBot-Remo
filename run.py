@@ -1,4 +1,3 @@
-# للتجربة على جهازك بس. على سيرفر الشركة استخدم wsgi.py (شوف DEPLOY.md).
 import os
 
 from chatbot import create_app

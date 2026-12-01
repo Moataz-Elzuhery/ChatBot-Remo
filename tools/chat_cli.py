@@ -1,4 +1,3 @@
-# تجربة محادثة كاملة من التيرمينال (بذاكرة): python tools/chat_cli.py
 import sys
 from pathlib import Path
 

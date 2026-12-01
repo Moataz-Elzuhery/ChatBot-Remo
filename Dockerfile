@@ -1,4 +1,3 @@
-# صورة شات بوت ريماس لاند
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
