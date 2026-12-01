@@ -1,0 +1,52 @@
+{% extends "admin_base.html" %}
+{% set active = "knowledge" %}
+{% block title %}المعرفة المعتمدة{% endblock %}
+{% block content %}
+<h1>المعرفة المعتمدة</h1>
+<p class="small-note">دي الإجابات اللي المسؤول اعتمدها. أي إجابة مش هنا مش بتدخل قاعدة المعرفة.</p>
+
+<!-- إضافة إجابة يدوي -->
+<section>
+  <details>
+    <summary>إضافة إجابة جديدة</summary>
+    <form method="post" action="{{ url_for('admin.kb_add') }}" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>السؤال <input type="text" name="question" required></label>
+      <label>صيغ تانية للسؤال (سطر لكل صيغة) <textarea name="variants" rows="3"></textarea></label>
+      <label>الإجابة <textarea name="answer" rows="4" required></textarea></label>
+      <div class="actions"><button type="submit" class="primary">إضافة</button></div>
+    </form>
+  </details>
+</section>
+
+<section>
+  {% if entries %}
+  {% for entry in entries %}
+  <details class="entry">
+    <summary>{{ entry.question }}{% if not entry.active %} <span class="channel-badge">معطلة</span>{% endif %} <span class="small-note">· اتستخدمت {{ entry.hits }} مرة</span></summary>
+
+    <form method="post" action="{{ url_for('admin.kb_save', kid=entry.id) }}" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>السؤال <input type="text" name="question" value="{{ entry.question }}" required></label>
+      <label>صيغ تانية للسؤال <textarea name="variants" rows="3">{{ entry.variants }}</textarea></label>
+      <label>الإجابة <textarea name="answer" rows="4" required>{{ entry.answer }}</textarea></label>
+      <div class="actions"><button type="submit" class="primary">حفظ التعديل</button></div>
+    </form>
+
+    <div class="actions">
+      <form method="post" action="{{ url_for('admin.kb_toggle', kid=entry.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="secondary">{{ 'تعطيل' if entry.active else 'تفعيل' }}</button>
+      </form>
+      <form method="post" action="{{ url_for('admin.kb_delete', kid=entry.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="danger" data-confirm="متأكد إنك عايز تمسح الإجابة دي نهائياً؟">مسح</button>
+      </form>
+    </div>
+  </details>
+  {% endfor %}
+  {% else %}
+  <p class="empty-message">مفيش إجابات معتمدة لسه.</p>
+  {% endif %}
+</section>
+{% endblock %}

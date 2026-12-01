@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} - ريماس لاند</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+<main>
+  <!-- القايمة العليا (active بيتحدد في كل صفحة) -->
+  <nav class="admin-nav" aria-label="الأقسام">
+    <a href="{{ url_for('dashboard.dashboard') }}">الإحصائيات</a>
+    <a href="{{ url_for('admin.questions') }}" {% if active == 'questions' %}aria-current="page"{% endif %}>مراجعة الأسئلة</a>
+    <a href="{{ url_for('admin.knowledge') }}" {% if active == 'knowledge' %}aria-current="page"{% endif %}>المعرفة المعتمدة</a>
+  </nav>
+
+  {% if msg %}<p class="banner" role="status">{{ msg }}</p>{% endif %}
+
+  {% block content %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+</body>
+</html>

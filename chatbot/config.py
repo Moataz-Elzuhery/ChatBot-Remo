@@ -35,7 +35,7 @@ LOG_UNANSWERED = os.getenv("LOG_UNANSWERED", "true").lower() == "true"
 UNANSWERED_LOG = BASE_DIR / "logs" / "unanswered.csv"
 
 # ---------- واتساب ----------
-WHATSAPP_ENABLED = os.getenv("WHATSAPP_ENABLED", "false").lower() == "true"
+WHATSAPP_ENABLED = os.getenv("WHATSAPP_ENABLED", "true").lower() == "true"
 WHATSAPP = os.getenv("WHATSAPP_NUMBER", "")   # رقم الدعم الحقيقي. لو فاضي مش هيظهر لينك واتساب في الردود
 WA_ACCESS_TOKEN = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
 WA_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")

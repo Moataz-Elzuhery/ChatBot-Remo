@@ -2,6 +2,7 @@ from flask import Flask
 from flask_cors import CORS
 
 from chatbot.config import WA_APP_SECRET, WHATSAPP_ENABLED
+from chatbot.admin import bp as admin_bp
 from chatbot.dashboard import bp as dashboard_bp
 from chatbot.routes import bp
 from chatbot.services import website_knowledge
@@ -12,6 +13,7 @@ def create_app():
     CORS(app)
     app.register_blueprint(bp)
     app.register_blueprint(dashboard_bp)
+    app.register_blueprint(admin_bp)
 
     # قناة واتساب: مقفولة إلا لو WHATSAPP_ENABLED=true في .env
     if WHATSAPP_ENABLED:

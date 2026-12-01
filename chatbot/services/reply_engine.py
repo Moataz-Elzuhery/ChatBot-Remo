@@ -1,19 +1,25 @@
+# المخ: بيقرر البوت يرد إزاي. الترتيب:
+#   1) سعر صنف محدد        -> رد مباشر من المنيو (المنيو هو المرجع الوحيد للأسعار)
+#   2) إجابة معتمدة قوية   -> بيرد بيها زي ما المسؤول اعتمدها (قاعدة المعرفة / RAG)
+#   3) العروض              -> من المنيو
+#   4) كلمات مفتاحية        -> رد جاهز (والترحيب مرة واحدة بس في أول المحادثة)
+#   5) Gemini               -> من معلومات الموقع + المنيو + الإجابات المعتمدة القريبة + سياق المحادثة
+#   6) لو معرفش             -> سؤال توضيحي، وبعده الاعتذار. والسؤال بيتسجل ويتجمع مع المتشابه.
 import os
 
 from chatbot.data.messages import (CLARIFY, EMPTY_MESSAGE, FALLBACK, GREETING_AGAIN,
                                    RATE_LIMITED, TECHNICAL_PROBLEM)
-from chatbot.services import (conversation, gemini_client, keyword_matcher, menu_search,
-                              rate_limiter, store)
-from chatbot.services.question_logger import log_unanswered
+from chatbot.services import (conversation, gemini_client, keyword_matcher, knowledge_base,
+                              menu_search, rate_limiter, store)
 from chatbot.services.text_utils import normalize
 
-# للمراجعة: شغّل CHAT_DEBUG=1 وهتشوف في التيرمينال مين رد على كل رسالة (المنيو / نية جاهزة / Gemini ...)
+# للمراجعة: شغّل CHAT_DEBUG=1 وهتشوف في التيرمينال مين رد على كل رسالة (المنيو / معرفة / نية جاهزة / Gemini ...)
 DEBUG = os.getenv("CHAT_DEBUG") == "1"
 
 
 def _trace(path, user_id, message):
     if DEBUG:
-        print(f"[chat] {path:<24} | {user_id} | {message[:50]}")
+        print(f"[chat] {path:<26} | {user_id} | {message[:50]}")
 
 
 # كلمات بتدل إن العميل بيكمل كلام على صنف اتكلمنا عنه ("سعره كام؟")
@@ -22,7 +28,7 @@ FOLLOW_UP_WORDS = {"ده", "دي", "دا", "دول", "سعره", "سعرها", "
 
 
 def answer(message: str, user_id: str = "local"):
-    """بيرجع (الرد، اتجاوب؟). نفس الشكل القديم، فالموقع وواتساب والتطبيق ما اتغيروش."""
+    """بيرجع (الرد، اتجاوب؟). نفس الشكل القديم، فالموقع وواتساب والتطبيق ما اتغيروا."""
     message = message.strip()
     if not normalize(message):
         return EMPTY_MESSAGE, True
@@ -55,25 +61,35 @@ def _lookup_with_context(message, session):
 def _decide(message, user_id, session):
     first_message = session.is_new
 
-    # 1) المنيو
     menu = _lookup_with_context(message, session)
+    if menu.is_menu_question:
+        session.last_items = menu.items[:3]
+        session.unclear = 0
+    generic_offers = menu_search.is_offers_question(message) and (not menu.is_menu_question or menu.total_matches > 5)
 
-    # العروض بشكل عام: بنعرضها من المنيو ونفتح الكلام (العرض المحدد بيكمل على مسار السعر)
-    if menu_search.is_offers_question(message) and (not menu.is_menu_question or menu.total_matches > 5):
+    # 1) سعر صنف محدد: المنيو هو المرجع الوحيد للأسعار (حتى لو فيه إجابة معتمدة قريبة)
+    if menu.is_menu_question and menu.price_intent and not generic_offers:
+        _trace("menu-price", user_id, message)
+        return menu_search.format_answer(menu), True
+
+    # 2) إجابة معتمدة من المسؤول (RAG): لو التشابه قوي بنرد بيها زي ما هي
+    kb = knowledge_base.search(message)
+    if kb and kb[0].score >= knowledge_base.DIRECT_LIMIT:
+        store.kb_hit(kb[0].entry["id"])
+        session.unclear = 0
+        _trace(f"kb ({kb[0].score})", user_id, message)
+        return kb[0].entry["answer"], True
+
+    # 3) العروض بشكل عام: من المنيو (العرض المحدد بيكمل على مسار السعر)
+    if generic_offers:
         offers = menu_search.offers_answer()
         if offers:
             _trace("offers", user_id, message)
             return offers, True
 
-    if menu.is_menu_question:
-        session.last_items = menu.items[:3]
-        session.unclear = 0
-        if menu.price_intent:
-            _trace("menu-price", user_id, message)
-            return menu_search.format_answer(menu), True
-
-    # 2) الكلمات المفتاحية (بنتخطاها لو السؤال عن صنف معين)
-    if not menu.is_menu_question:
+    # 4) الكلمات المفتاحية (بنتخطاها لو السؤال عن صنف معين، أو لو فيه إجابة معتمدة قريبة: Gemini يستخدمها)
+    kb_related = bool(kb) and kb[0].score >= knowledge_base.CONTEXT_LIMIT
+    if not menu.is_menu_question and not kb_related:
         name, reply = keyword_matcher.find_intent(message)
         if reply:
             if name == "greeting" and not first_message:
@@ -81,32 +97,41 @@ def _decide(message, user_id, session):
             _trace(f"intent:{name}", user_id, message)
             return reply, True
 
-    # 3) Gemini
+    # 5) Gemini: ومعاه المنيو والإجابات المعتمدة القريبة
     if not gemini_client.is_enabled():
-        return _unanswered(menu, message, "no_api_key", user_id, session)
+        return _unanswered(menu, kb, message, "no_api_key", user_id, session)
     if not rate_limiter.allow(user_id):
-        return _unanswered(menu, message, "rate_limit", user_id, session)
+        return _unanswered(menu, kb, message, "rate_limit", user_id, session)
 
-    reply, reason = gemini_client.ask(message, menu_search.context_for(menu),
-                                      session.history(), first_message)
+    context = menu_search.context_for(menu)
+    kb_context = knowledge_base.context_for(kb)
+    if kb_context:
+        context += "\n\n" + kb_context
+    reply, reason = gemini_client.ask(message, context, session.history(), first_message)
     if reply:
         session.unclear = 0
+        # بنسجل الرد للمراجعة بس: مبيبقاش معرفة إلا لو المسؤول اعتمده
+        store.record_gemini_answer(message, reply, user_id)
         _trace(f"gemini (history={len(session.history())})", user_id, message)
         return reply, True
-    return _unanswered(menu, message, reason, user_id, session)
+    return _unanswered(menu, kb, message, reason, user_id, session)
 
 
-def _unanswered(menu, message, reason, user_id, session):
+def _unanswered(menu, kb, message, reason, user_id, session):
     _trace(f"unanswered:{reason}", user_id, message)
+
     # Gemini مش متاح بس الإجابة في المنيو
     if menu.is_menu_question:
         return menu_search.format_answer(menu), True
+    # Gemini مش متاح بس عندنا إجابة معتمدة قريبة
+    if kb and kb[0].score >= knowledge_base.FALLBACK_LIMIT:
+        store.kb_hit(kb[0].entry["id"])
+        return kb[0].entry["answer"], True
     # العميل وصل لحد الاستخدام: مش نقص معرفة، فمنسجلهوش
     if reason == "rate_limit":
         return RATE_LIMITED, True
 
-    log_unanswered(message, reason, user_id)    # الإكسل (الداشبورد الحالية)
-    store.record_question(message, reason, user_id)   # SQLite + تجميع المتشابه
+    store.record_question(message, reason, user_id)   # بيتسجل في SQLite ويتجمع مع المتشابه
 
     if reason in ("error", "no_api_key"):
         return TECHNICAL_PROBLEM, False   # مشكلة تقنية، مش عدم فهم

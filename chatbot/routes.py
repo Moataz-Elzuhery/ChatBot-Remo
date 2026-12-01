@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from chatbot.config import MAX_MESSAGE_LENGTH
 from chatbot.services.reply_engine import get_reply
+from chatbot.services.speech import to_speech
 
 bp = Blueprint("main", __name__)
 
@@ -29,7 +30,9 @@ def who_is_asking(data):
 def chat():
     data = request.get_json(silent=True) or {}
     message = str(data.get("message", ""))[:MAX_MESSAGE_LENGTH]
-    return jsonify({"reply": get_reply(message, who_is_asking(data))})
+    reply = get_reply(message, who_is_asking(data))
+    # reply = النص المكتوب. speech = نسخة مناسبة للقراءة بصوت عالي (التطبيق بيستخدمها في الـ TTS)
+    return jsonify({"reply": reply, "speech": to_speech(reply)})
 
 
 @bp.route("/health")

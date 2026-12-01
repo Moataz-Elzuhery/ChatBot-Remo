@@ -6,6 +6,8 @@ from chatbot.config import GEMINI_API_KEY, GEMINI_MODELS, GEMINI_TIMEOUT, GEMINI
 from chatbot.data.company_info import COMPANY_INFO, build_system_prompt
 from chatbot.services.website_knowledge import get_knowledge
 
+# أكواد معناها "مشكلة مؤقتة عند جوجل أو الحصة خلصت": بنجرب موديل تاني
+# (كل موديل ليه حصة مجانية لوحده، فالتنقل بينهم بيزود الحصة المتاحة)
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 _working_model = None  # آخر موديل اشتغل، علشان نبدأ بيه المرة الجاية
@@ -41,11 +43,10 @@ def _call(model, prompt, message, history):
     )
 
 
-def ask(message: str, menu_context: str = "", history=None, first_message: bool = True):
+def generate(system_prompt: str, message: str, history=None):
+    """بتبعت لـ Gemini (بنفس منطق الموديلات الاحتياطية) وبترجع (النص، الحالة).
+    الحالة: ok أو error."""
     global _working_model
-
-    # معلومات الموقع لو متاحة، وإلا المعلومات الاحتياطية، ومعاها المنيو
-    prompt = build_system_prompt(get_knowledge() or COMPANY_INFO, menu_context, first_message)
 
     # بنبدأ بآخر موديل اشتغل، وبعدين الباقي بالترتيب
     models = ([_working_model] if _working_model else []) + \
@@ -64,7 +65,7 @@ def ask(message: str, menu_context: str = "", history=None, first_message: bool 
             break
 
         try:
-            res = _call(model, prompt, message, history or [])
+            res = _call(model, system_prompt, message, history or [])
         except requests.RequestException as e:
             print("Gemini error:", model, e)
             _rest(model, REST_SECONDS)
@@ -92,6 +93,15 @@ def ask(message: str, menu_context: str = "", history=None, first_message: bool 
 
     if text is None:
         return None, "error"   # ولا موديل اشتغل
+    return text, "ok"
+
+
+def ask(message: str, menu_context: str = "", history=None, first_message: bool = True):
+    """رد على عميل: بترجع (الرد، الحالة). الحالة: ok / unsure / error."""
+    prompt = build_system_prompt(get_knowledge() or COMPANY_INFO, menu_context, first_message)
+    text, status = generate(prompt, message, history)
+    if status != "ok":
+        return None, "error"
     if not text or "[UNSURE]" in text:
         return None, "unsure"
     return text, "ok"

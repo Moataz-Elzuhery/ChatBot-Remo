@@ -1,3 +1,7 @@
+# فحص ذاتي: بيجرب أهم سلوكيات البوت ويقولك ✅ أو ❌.
+#   python tools/self_check.py          فحص كامل (Gemini محاكى، مفيش استهلاك حصة)
+#   python tools/self_check.py --live   كمان يجرب محادثة حقيقية مع Gemini (محتاج المفتاح)
+# مابيلمسش قاعدة بياناتك ولا ملف الأسئلة: بيستخدم ملف مؤقت.
 import sys
 import tempfile
 from pathlib import Path
@@ -29,8 +33,7 @@ def fake_ask(message, menu_context="", history=None, first_message=True):
 
 with patch.object(gemini_client, "ask", side_effect=fake_ask), \
         patch.object(gemini_client, "is_enabled", return_value=True), \
-        patch.object(rate_limiter, "allow", return_value=True), \
-        patch.object(reply_engine, "log_unanswered"):          # منكتبش في ملف الإكسل الحقيقي
+        patch.object(rate_limiter, "allow", return_value=True):
 
     print("\n--- الذاكرة والمحادثة ---")
     r1 = answer("بكام الزبادي اليوناني", "chk:1")[0]
@@ -75,15 +78,155 @@ with patch.object(gemini_client, "ask", side_effect=fake_ask), \
     print("\n--- التعلم ---")
     before = len(store.top_clusters(100))
     answer("ايه الفرق بين الزبادي والرايب", "chk:9")
-    check("ردود Gemini مش بتتحفظ كمعرفة لوحدها (التعلم من غير مراجعة ممنوع)", len(store.top_clusters(100)) == before)
+    check("ردود Gemini مش بتتحفظ كمعرفة لوحدها (التعلم من غير مراجعة ممنوع)", len(store.top_clusters(100)) == before and store.list_kb() == [])
 
 with patch.object(gemini_client, "ask", return_value=(None, "error")), \
         patch.object(gemini_client, "is_enabled", return_value=True), \
-        patch.object(rate_limiter, "allow", return_value=True), \
-        patch.object(reply_engine, "log_unanswered"):
+        patch.object(rate_limiter, "allow", return_value=True):
     print("\n--- لما Gemini يقع ---")
     check("سؤال عام: رسالة مشكلة مؤقتة مناسبة", "مشكلة مؤقتة" in answer("كلام غريب جدا", "chk:10")[0])
     check("سؤال عن صنف: بيجاوب من المنيو رغم وقوع Gemini", "زبادي يوناني" in answer("عندكم زبادي يوناني؟", "chk:11")[0])
+
+# ---------------- لوحة المراجعة (المرحلة 2) ----------------
+import base64
+import os
+
+print("\n--- لوحة المراجعة والموافقة (المرحلة 2) ---")
+os.environ["DASHBOARD_PASSWORD"] = "selfcheck-pass"           # للفحص بس
+from chatbot import admin, create_app
+from chatbot.services import suggester, website_knowledge
+
+with patch.object(website_knowledge, "start_background_refresh"):
+    client = create_app().test_client()
+auth = {"Authorization": "Basic " + base64.b64encode(b"x:selfcheck-pass").decode()}
+token = admin.csrf_token()
+cid = [c for c in store.top_clusters(50) if "المناخ" in c["label"]][0]["id"]
+post = lambda url, **data: client.post(url, data={"csrf": token, **data}, headers=auth)
+
+check("من غير باسورد: ممنوع", client.get("/dashboard/questions").status_code == 401)
+check("من غير رمز الحماية (CSRF): الطلب بيتقفل", client.post(f"/dashboard/questions/{cid}/ignore", headers=auth).status_code == 400)
+check("صفحة الأسئلة بتعرض المجموعات", "المناخ" in client.get("/dashboard/questions", headers=auth).get_data(as_text=True))
+
+with patch.object(gemini_client, "generate", return_value=("نسعد بخدمة حضرتك، برجاء التواصل مع الخط الساخن.", "ok")), \
+        patch.object(suggester, "get_knowledge", return_value=""), \
+        patch.object(gemini_client, "is_enabled", return_value=True):
+    post(f"/dashboard/questions/{cid}/suggest")
+draft = store.get_draft(cid)
+check("اقتراح Gemini بيتحفظ كمسودة بس (مش معتمد)", draft and draft["source"] == "gemini" and store.list_kb() == [], str(draft))
+
+with patch.object(gemini_client, "generate", return_value=("[مفيش معلومات كافية]", "ok")), \
+        patch.object(suggester, "get_knowledge", return_value=""), \
+        patch.object(gemini_client, "is_enabled", return_value=True):
+    post(f"/dashboard/questions/{cid}/suggest")
+check("لو Gemini معندوش معلومات: المسودة القديمة ما بتتمسحش", store.get_draft(cid)["source"] == "gemini")
+
+post(f"/dashboard/questions/{cid}/approve", question="رأيكم في المناخ", variants="", answer="سعر الزبادي 50 جنيه")
+check("إجابة فيها سعر: بتترفض ومبتدخلش المعرفة", store.list_kb() == [] and store.get_cluster(cid)["status"] == "open")
+
+post(f"/dashboard/questions/{cid}/approve", question="رأيكم في المناخ", variants="المناخ رأيكم ايه", answer="نحن نهتم بالبيئة ونلتزم بمعايير الجودة.")
+kb = store.list_kb()
+check("بعد الاعتماد: الإجابة اتضافت للمعرفة واتقفلت المجموعة", len(kb) == 1 and store.get_cluster(cid)["status"] == "answered")
+
+post(f"/dashboard/knowledge/{kb[0]['id']}/save", question="رأيكم في المناخ", variants="", answer="إجابة بعد التعديل.")
+check("تعديل إجابة معتمدة قديمة", store.list_kb()[0]["answer"] == "إجابة بعد التعديل.")
+post(f"/dashboard/knowledge/{kb[0]['id']}/toggle")
+check("تعطيل إجابة", store.list_kb()[0]["active"] == 0)
+post(f"/dashboard/knowledge/{kb[0]['id']}/delete")
+check("مسح إجابة", store.list_kb() == [])
+
+store.record_question("<script>alert(1)</script> سؤال", "unsure", "web:xss")
+page = client.get("/dashboard/questions", headers=auth).get_data(as_text=True)
+check("حماية XSS: الكود في السؤال بيتعرض كنص", "<script>alert(1)" not in page and "&lt;script&gt;" in page)
+ignored_id = store.record_question("سؤال عن موضوع مش مهم خالص ابدا", "unsure", "web:ign")
+post(f"/dashboard/questions/{ignored_id}/ignore")
+store.record_question("موضوع مش مهم خالص ابدا سؤال", "unsure", "web:ign2")
+ignored = store.get_cluster(ignored_id)
+check("سؤال متجاهل: بيفضل متجاهل لو اتكرر (من غير ما يظهر تاني)", ignored["status"] == "ignored" and ignored["count"] == 2, str(ignored))
+check("الداشبورد الرئيسية بتقرا من قاعدة البيانات", client.get("/dashboard", headers=auth).status_code == 200)
+
+# ---------------- التعلم بـ RAG (المرحلة 3) ----------------
+print("\n--- التعلم من الإجابات المعتمدة (RAG) ---")
+from chatbot import dashboard
+from chatbot.services.speech import to_speech
+
+gemini_calls = []
+
+
+def counting_ask(message, menu_context="", history=None, first_message=True):
+    gemini_calls.append({"message": message, "context": menu_context})
+    return "رد تجريبي من Gemini عن الموضوع", "ok"
+
+
+with patch.object(gemini_client, "ask", side_effect=counting_ask), \
+        patch.object(gemini_client, "is_enabled", return_value=True), \
+        patch.object(rate_limiter, "allow", return_value=True):
+    ANSWER = "ننصح بحفظ منتجاتنا الطازجة في الثلاجة."
+    kid = store.add_kb("بتتحفظ المنتجات الطازجة ازاي", "ازاي احفظ المنتجات الطازجة\nطريقة حفظ المنتجات الطازجة", ANSWER)
+
+    r = answer("ازاي احفظ المنتجات الطازجة", "rag:1")[0]
+    check("سؤال مطابق لإجابة معتمدة: بيرد بيها من غير Gemini", r == ANSWER and not gemini_calls, f"{r[:60]} | calls={len(gemini_calls)}")
+    check("صيغة تانية للسؤال (من الصيغ المعتمدة) بتتجاب برضه", answer("طريقة حفظ المنتجات الطازجة", "rag:2")[0] == ANSWER and not gemini_calls)
+    check("الإجابة المعتمدة بتتعد (كام مرة اتستخدمت)", store.list_kb()[0]["hits"] == 2, str(store.list_kb()[0]["hits"]))
+
+    answer("هل ممكن احفظ المنتجات الطازجة برا الثلاجة", "rag:3")
+    check("سؤال قريب (مش مطابق): بيروح لـ Gemini ومعاه الإجابة المعتمدة كمرجع",
+          len(gemini_calls) == 1 and "الإجابة المعتمدة: " + ANSWER in gemini_calls[-1]["context"], str(gemini_calls[-1:]))
+
+    store.add_kb("فين اقرب فرع في اسكندرية", "فرع اسكندرية فين", "برجاء التواصل مع الخط الساخن لتحديد أقرب فرع.")
+    n = len(gemini_calls)
+    r = answer("فين فرع اسوان", "rag:4")[0]
+    check("سؤال عن حاجة تانية (أسوان بدل إسكندرية): مبياخدش الإجابة الغلط", len(gemini_calls) == n + 1 and "أقرب فرع" not in r, r)
+
+    store.update_kb(kid, "بتتحفظ المنتجات الطازجة ازاي", "ازاي احفظ المنتجات الطازجة", "الإجابة بعد التعديل: تحفظ في الثلاجة.")
+    check("تعديل إجابة قديمة: البوت يستخدم النسخة الجديدة فوراً", answer("ازاي احفظ المنتجات الطازجة", "rag:5")[0] == "الإجابة بعد التعديل: تحفظ في الثلاجة.")
+
+    store.set_kb_active(kid, False)
+    r = answer("ازاي احفظ المنتجات الطازجة", "rag:6")[0]
+    check("إجابة معطلة: البوت مبيستخدمهاش", "الإجابة بعد التعديل" not in r, r[:60])
+    store.set_kb_active(kid, True)
+
+    store.add_kb("بكام الزبادي اليوناني", "", "للأسعار برجاء مراجعة المنيو.")
+    check("المنيو هو مرجع الأسعار: إجابة معتمدة مبتغطيش على سعر صنف", "36" in answer("بكام الزبادي اليوناني", "rag:7")[0])
+
+    # طابور مراجعة ردود Gemini: بتتسجل للمراجعة بس
+    kb_before = len(store.list_kb())
+    answer("ايه مميزات الزبادي اليوناني للصحة", "rag:8")
+    queue = store.list_clusters("open", "gemini")
+    check("رد Gemini بيتسجل في طابور المراجعة (مش في المعرفة)",
+          any("مميزات الزبادي" in c["label"] for c in queue) and len(store.list_kb()) == kb_before, str(queue))
+    check("ردود Gemini مبتظهرش في الأسئلة غير المجابة", all("مميزات الزبادي" not in c["label"] for c in store.list_clusters("open", "unanswered")))
+    check("الداشبورد مبتعدش ردود Gemini كأسئلة غير مجابة", all(q["reason"] != "gemini_answer" for q in dashboard.read_questions()))
+
+    gid = [c for c in queue if "مميزات الزبادي" in c["label"]][0]["id"]
+    page = client.get(f"/dashboard/questions/{gid}", headers=auth).get_data(as_text=True)
+    check("صفحة المراجعة بتعرض رد Gemini كنقطة بداية (مش معتمد)", "رد تجريبي من Gemini" in page and "الرد اللي Gemini بعته" in page)
+
+    post(f"/dashboard/questions/{gid}/approve", question="مميزات الزبادي اليوناني للصحة", variants="ايه مميزات الزبادي اليوناني للصحة", answer="الزبادي اليوناني غني بالبروتين.")
+    n = len(gemini_calls)
+    r = answer("ايه مميزات الزبادي اليوناني للصحة", "rag:9")[0]
+    check("بعد اعتماد رد Gemini: البوت بيرد بيه من المعرفة من غير Gemini", r == "الزبادي اليوناني غني بالبروتين." and len(gemini_calls) == n, r)
+
+    store.record_gemini_answer("سؤال تاني عن موضوع تاني خالص", "سعره 36 جنيه", "web:p")
+    pid = [c for c in store.list_clusters("open", "gemini") if "موضوع تاني" in c["label"]][0]["id"]
+    post(f"/dashboard/questions/{pid}/approve", question="سؤال", variants="", answer="سعره 36 جنيه")
+    check("رد Gemini فيه سعر: بيترفض ومبيتعلمش منه", store.get_cluster(pid)["status"] == "open" and all("36 جنيه" not in e["answer"] for e in store.list_kb()))
+
+with patch.object(gemini_client, "ask", return_value=(None, "error")), \
+        patch.object(gemini_client, "is_enabled", return_value=True), \
+        patch.object(rate_limiter, "allow", return_value=True):
+    r = answer("ازاي احفظ المنتجات الطازجة في البيت عادي", "rag:10")
+    check("Gemini واقع وفيه إجابة معتمدة قريبة: بيرد بيها بدل الاعتذار", "الإجابة بعد التعديل" in r[0] and r[1] is True, str(r))
+
+print("\n--- النسخة الصوتية للرد (للتطبيق) ---")
+offers_text = answer("ايه العروض المميزة عندكم", "voice:1")[0] if False else None
+sample = "بالتأكيد يا فندم:\n• زبادي يوناني: 36 جنيه\n   تفاصيل طويلة جداً للمكونات\nالأسعار حسب المنيو الحالي وقد تتغير، وللتأكيد يمكن لحضرتك التواصل مع الخط الساخن 15446."
+spoken = to_speech(sample)
+check("الصوت: من غير نقط وسطور التفاصيل وملحوظة الأسعار", "•" not in spoken and "تفاصيل طويلة" not in spoken and "الأسعار حسب" not in spoken and "36 جنيه" in spoken, spoken)
+phones = to_speech("كلم الخط الساخن 15446 أو 0122560550 أو remaslandeg.com أو Info@remaslandeg.com")
+check("الصوت: الأرقام رقم رقم، والموقع والإيميل بيتقروا صح", "1 5 4 4 6" in phones and "موقع ريماس لاند" in phones and "@" not in phones, phones)
+long_speech = to_speech(". ".join(["جملة رقم %d فيها كلام كتير" % i for i in range(60)]))
+check("الصوت: الرد الطويل بيتقص ويقول إن التفاصيل مكتوبة", len(long_speech) < 520 and "مكتوبة" in long_speech, str(len(long_speech)))
+check("/chat بيرجع reply و speech", set(client.post("/chat", json={"message": "ازاي اطلب", "user_id": "voice:2"}).get_json()) == {"reply", "speech"})
 
 passed = sum(results)
 print(f"\nالنتيجة: {passed} من {len(results)} نجحوا")
@@ -93,7 +236,7 @@ if "--live" in sys.argv:
     if not gemini_client.is_enabled():
         sys.exit("مفيش GEMINI_API_KEY في .env")
     print("\n=== محادثة حقيقية مع Gemini (راجع الردود بعينك) ===")
-    with patch.object(reply_engine, "log_unanswered"):
+    if True:
         replies = []
         for q in ["عايز اعرف الفرق بين الفريش والمعلب", "وايه الأنسب للأطفال منهم؟", "ايه رأيك في الطقس النهاردة؟"]:
             reply, ok = answer(q, "chk:live")

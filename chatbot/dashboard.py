@@ -1,12 +1,12 @@
+# داشبورد بسيط: بيقرا ملف الإكسل بتاع الأسئلة غير المجابة ويعرضها في صفحة /dashboard
 import hmac
 import os
 from collections import Counter
 from datetime import date, datetime, timedelta
 
 from flask import Blueprint, Response, render_template, request
-from openpyxl import load_workbook
 
-from chatbot.services.question_logger import LOG_FILE
+from chatbot.services import store
 from chatbot.services.text_utils import normalize
 
 bp = Blueprint("dashboard", __name__)
@@ -42,28 +42,23 @@ def hide_number(who):
 
 
 def read_questions():
-    """بيقرا كل الأسئلة من الإكسل ويرجعها list، وكل سؤال dict."""
-    if not LOG_FILE.exists():
-        return []
+    """بيقرا كل الأسئلة غير المجابة من قاعدة البيانات (SQLite) ويرجعها list من dict."""
+    from contextlib import closing
+    with closing(store.connect()) as db:
+        rows = db.execute("SELECT ts, channel, user, text, reason FROM questions "
+                          "WHERE reason != 'gemini_answer' ORDER BY id").fetchall()
 
     questions = []
-    sheet = load_workbook(LOG_FILE, read_only=True).active
-    for excel_row in sheet.iter_rows(min_row=2, values_only=True):
-        day, time_, channel, who, text, reason = excel_row[:6]
-        if not text:
-            continue
-        if isinstance(day, datetime):
-            day = day.date()
-        if not isinstance(day, date):
-            continue
+    for row in rows:
+        moment = datetime.fromisoformat(row["ts"])
         questions.append({
-            "date": day,
-            "time": time_.strftime("%H:%M") if hasattr(time_, "strftime") else str(time_ or ""),
-            "channel": channel or "web",
-            "customer": hide_number(str(who or "")),
-            "text": str(text),
-            "reason": reason or "",
-            "reason_name": REASONS.get(reason, (reason or "", ""))[0],  # السبب بالعربي
+            "date": moment.date(),
+            "time": moment.strftime("%H:%M"),
+            "channel": row["channel"],
+            "customer": hide_number(row["user"]),
+            "text": row["text"],
+            "reason": row["reason"],
+            "reason_name": REASONS.get(row["reason"], (row["reason"], ""))[0],   # السبب بالعربي
         })
     return questions
 

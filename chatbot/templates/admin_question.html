@@ -1,0 +1,68 @@
+{% extends "admin_base.html" %}
+{% set active = "questions" %}
+{% block title %}مراجعة سؤال{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('admin.questions', kind=cluster.kind, status=cluster.status) }}">← رجوع للقايمة</a></p>
+<h1>{{ cluster.label }}</h1>
+<p class="small-note">اتسأل {{ cluster.count }} مرة · الحالة: {{ status_names[cluster.status] }}</p>
+
+<section>
+  <h2>أمثلة من العملاء</h2>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>الوقت</th><th>القناة</th><th>السؤال</th></tr></thead>
+      <tbody>
+        {% for example in examples %}
+        <tr>
+          <td>{{ example.ts[:16].replace('T', ' ') }}</td>
+          <td><span class="channel-badge">{{ channel_names.get(example.channel, example.channel) }}</span></td>
+          <td>{{ example.text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>الإجابة</h2>
+
+  {% if cluster.kind == 'unanswered' %}
+  <!-- Gemini بيكتب مسودة بس. لاحظ إنه بيستبدل المسودة الحالية -->
+  <form method="post" action="{{ url_for('admin.suggest', cid=cluster.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="secondary">اقترح إجابة بـ Gemini</button>
+    <span class="small-note">بيستبدل المسودة الحالية.</span>
+  </form>
+  {% endif %}
+
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if from_gemini_reply %}
+    <p class="small-note">ده الرد اللي Gemini بعته للعملاء. راجعه كويس وعدله قبل ما تعتمده، لأن اللي بتعتمده هو اللي البوت هيتعلم منه.</p>
+    {% elif draft and draft.source == 'gemini' %}
+    <p class="small-note">المسودة دي من Gemini. راجعها وعدلها قبل الاعتماد.</p>
+    {% endif %}
+    <label>السؤال الأساسي
+      <input type="text" name="question" value="{{ cluster.label }}" required>
+    </label>
+    <label>صيغ تانية للسؤال (سطر لكل صيغة)
+      <textarea name="variants" rows="4">{{ variants }}</textarea>
+    </label>
+    <label>الإجابة
+      <textarea name="answer" rows="6" required>{{ prefill }}</textarea>
+    </label>
+    <p class="small-note">الأسعار بتيجي من المنيو بس، فمتكتبش سعر في الإجابة.</p>
+    <div class="actions">
+      <button type="submit" class="secondary" formaction="{{ url_for('admin.save_draft', cid=cluster.id) }}" formnovalidate>حفظ كمسودة</button>
+      <button type="submit" class="primary" formaction="{{ url_for('admin.approve', cid=cluster.id) }}">اعتماد وإضافة للمعرفة</button>
+    </div>
+  </form>
+
+  <!-- تجاهل أو إعادة فتح -->
+  <form method="post" action="{{ url_for('admin.reopen' if cluster.status != 'open' else 'admin.ignore', cid=cluster.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="secondary">{{ 'إعادة فتح السؤال' if cluster.status != 'open' else 'تجاهل السؤال (مش مهم)' }}</button>
+  </form>
+</section>
+{% endblock %}
