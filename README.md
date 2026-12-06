@@ -286,9 +286,6 @@ python tools/test_api.py http://localhost:5001 "بكام الزبادي اليو
 
 </details>
 
-> [!CAUTION]
-> ملف `.env` يحتوي على أسرار حقيقية وهو مستبعد في [.gitignore](.gitignore) — **لا ترفعه على Git أبداً**.
-
 ---
 
 ## أدوات الفحص والتشخيص
