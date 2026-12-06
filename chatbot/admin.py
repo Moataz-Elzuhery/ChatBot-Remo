@@ -10,7 +10,7 @@ from chatbot.dashboard import CHANNELS, check_password
 from chatbot.services import store, suggester
 from chatbot.services.kb_rules import PRICE_ERROR, contains_price
 
-bp = Blueprint("admin", __name__, url_prefix="/dashboard")
+bp = Blueprint("admin", __name__)
 
 STATUS_NAMES = {"open": "مفتوحة", "answered": "اتجاوبت", "ignored": "متجاهلة"}
 

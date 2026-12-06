@@ -33,7 +33,7 @@ def fake_ask(message, menu_context="", history=None, first_message=True):
 
 with patch.object(gemini_client, "ask", side_effect=fake_ask), \
         patch.object(gemini_client, "is_enabled", return_value=True), \
-        patch.object(rate_limiter, "allow", return_value=True):
+        patch.object(rate_limiter, "check", return_value="ok"):
 
     print("\n--- الذاكرة والمحادثة ---")
     r1 = answer("بكام الزبادي اليوناني", "chk:1")[0]
@@ -42,7 +42,7 @@ with patch.object(gemini_client, "ask", side_effect=fake_ask), \
     r3 = answer("وبكام ده", "chk:2")[0]
     check("كل عميل ليه ذاكرة مستقلة (عميل تاني ماياخدش سياق الأول)", "36" not in r3, r3[:80])
     g1, g2 = answer("ازيك", "chk:3")[0], answer("ازيك", "chk:3")[0]
-    check("الترحيب في أول المحادثة بس", "أهلاً بحضرتك" in g1 and "أهلاً بحضرتك" not in g2, g2)
+    check("الترحيب في أول المحادثة بس", "ريمو" in g1 and "ريمو" not in g2, g2)
     answer("عايز اعرف عن الفريش", "chk:4")
     answer("وايه الفرق بينه وبين المعلب", "chk:4")
     last = calls[-1]
@@ -82,7 +82,7 @@ with patch.object(gemini_client, "ask", side_effect=fake_ask), \
 
 with patch.object(gemini_client, "ask", return_value=(None, "error")), \
         patch.object(gemini_client, "is_enabled", return_value=True), \
-        patch.object(rate_limiter, "allow", return_value=True):
+        patch.object(rate_limiter, "check", return_value="ok"):
     print("\n--- لما Gemini يقع ---")
     check("سؤال عام: رسالة مشكلة مؤقتة مناسبة", "مشكلة مؤقتة" in answer("كلام غريب جدا", "chk:10")[0])
     check("سؤال عن صنف: بيجاوب من المنيو رغم وقوع Gemini", "زبادي يوناني" in answer("عندكم زبادي يوناني؟", "chk:11")[0])
@@ -93,9 +93,12 @@ import os
 
 print("\n--- لوحة المراجعة والموافقة (المرحلة 2) ---")
 os.environ["DASHBOARD_PASSWORD"] = "selfcheck-pass"           # للفحص بس
-from chatbot import admin, create_app
+os.environ["DASHBOARD_PATH"] = "/dashboard"                   # مسار الفحص القياسي
+os.environ["APP_API_KEY"] = ""                                # مفتوح لباقي الفحوصات، وبنفحصه تحت لوحده
+from chatbot import admin, config, create_app, dashboard
 from chatbot.services import suggester, website_knowledge
 
+dashboard.reset_auth_limits()
 with patch.object(website_knowledge, "start_background_refresh"):
     client = create_app().test_client()
 auth = {"Authorization": "Basic " + base64.b64encode(b"x:selfcheck-pass").decode()}
@@ -159,7 +162,7 @@ def counting_ask(message, menu_context="", history=None, first_message=True):
 
 with patch.object(gemini_client, "ask", side_effect=counting_ask), \
         patch.object(gemini_client, "is_enabled", return_value=True), \
-        patch.object(rate_limiter, "allow", return_value=True):
+        patch.object(rate_limiter, "check", return_value="ok"):
     ANSWER = "ننصح بحفظ منتجاتنا الطازجة في الثلاجة."
     kid = store.add_kb("بتتحفظ المنتجات الطازجة ازاي", "ازاي احفظ المنتجات الطازجة\nطريقة حفظ المنتجات الطازجة", ANSWER)
 
@@ -213,7 +216,7 @@ with patch.object(gemini_client, "ask", side_effect=counting_ask), \
 
 with patch.object(gemini_client, "ask", return_value=(None, "error")), \
         patch.object(gemini_client, "is_enabled", return_value=True), \
-        patch.object(rate_limiter, "allow", return_value=True):
+        patch.object(rate_limiter, "check", return_value="ok"):
     r = answer("ازاي احفظ المنتجات الطازجة في البيت عادي", "rag:10")
     check("Gemini واقع وفيه إجابة معتمدة قريبة: بيرد بيها بدل الاعتذار", "الإجابة بعد التعديل" in r[0] and r[1] is True, str(r))
 
@@ -227,6 +230,86 @@ check("الصوت: الأرقام رقم رقم، والموقع والإيمي�
 long_speech = to_speech(". ".join(["جملة رقم %d فيها كلام كتير" % i for i in range(60)]))
 check("الصوت: الرد الطويل بيتقص ويقول إن التفاصيل مكتوبة", len(long_speech) < 520 and "مكتوبة" in long_speech, str(len(long_speech)))
 check("/chat بيرجع reply و speech", set(client.post("/chat", json={"message": "ازاي اطلب", "user_id": "voice:2"}).get_json()) == {"reply", "speech"})
+
+# ---------------- الحماية وحدود الاستخدام ----------------
+print("\n--- الحماية وحدود الاستخدام ---")
+rate_limiter.reset()
+with patch.object(gemini_client, "ask", return_value=("رد تجريبي", "ok")), \
+        patch.object(gemini_client, "is_enabled", return_value=True), \
+        patch.object(config, "GEMINI_GLOBAL_LIMIT_PER_HOUR", 2), \
+        patch.object(config, "GEMINI_GLOBAL_LIMIT_PER_DAY", 10), \
+        patch.object(config, "GEMINI_LIMIT_PER_HOUR", 10), \
+        patch.object(config, "GEMINI_LIMIT_PER_IP_HOUR", 10):
+    unanswered_before = len(store.top_clusters(100))
+    answer("سؤال عام واحد عن التغذية", "sec:g1", client_ip="10.0.0.1")
+    answer("سؤال عام تاني عن التغذية", "sec:g2", client_ip="10.0.0.2")
+    r_global = answer("سؤال عام تالت عن التغذية", "sec:g3", client_ip="10.0.0.3")[0]
+    check("الحد الكلي لـ Gemini: رسالة ضغط مؤقت ومبيتسجلش كسؤال غير مجاب",
+          r_global == messages.GLOBAL_RATE_LIMITED and len(store.top_clusters(100)) == unanswered_before, r_global)
+    r_menu = answer("بكام الزبادي اليوناني", "sec:g4", client_ip="10.0.0.4")[0]
+    check("بعد الحد الكلي: المنيو لسه شغال عادي بدون Gemini", "36" in r_menu, r_menu[:60])
+
+rate_limiter.reset()
+with patch.object(gemini_client, "ask", return_value=("رد تجريبي", "ok")), \
+        patch.object(gemini_client, "is_enabled", return_value=True), \
+        patch.object(config, "GEMINI_GLOBAL_LIMIT_PER_HOUR", 100), \
+        patch.object(config, "GEMINI_GLOBAL_LIMIT_PER_DAY", 100), \
+        patch.object(config, "GEMINI_LIMIT_PER_HOUR", 20), \
+        patch.object(config, "GEMINI_LIMIT_PER_IP_HOUR", 2):
+    answer("سؤال عن الفوائد الصحية 1", "spoof:1", client_ip="10.0.1.9")
+    answer("سؤال عن الفوائد الصحية 2", "spoof:2", client_ip="10.0.1.9")
+    r_ip = answer("سؤال عن الفوائد الصحية 3", "spoof:3", client_ip="10.0.1.9")[0]
+    check("تغيير user_id من نفس الـ IP مايعدّيش حد الـ IP", r_ip == messages.RATE_LIMITED, r_ip)
+rate_limiter.reset()
+
+# مفتاح التطبيق + ويدجت الموقع + مسار الداشبورد المخفي + CORS
+os.environ["APP_API_KEY"] = "secret-test-key"
+os.environ["ALLOWED_ORIGINS"] = "https://remaslandeg.com"
+os.environ["DASHBOARD_PATH"] = "/rl-hidden-9x"
+with patch.object(website_knowledge, "start_background_refresh"):
+    sec_client = create_app().test_client()
+
+check("/chat من غير مفتاح: مرفوض بـ 401",
+      sec_client.post("/chat", json={"message": "ازاي اطلب", "user_id": "app1"}).status_code == 401)
+check("/chat بمفتاح غلط: مرفوض بـ 401",
+      sec_client.post("/chat", json={"message": "ازاي اطلب", "user_id": "app1"}, headers={"X-API-Key": "wrong"}).status_code == 401)
+check("/chat بمفتاح صح: مقبول بـ 200",
+      sec_client.post("/chat", json={"message": "ازاي اطلب", "user_id": "app1"}, headers={"X-API-Key": "secret-test-key"}).status_code == 200)
+check("ويدجت الموقع من دومين مسموح: مقبول بدون مفتاح",
+      sec_client.post("/chat", json={"message": "ازاي اطلب", "user_id": "w1", "channel": "web"},
+                      headers={"Origin": "https://remaslandeg.com"}).status_code == 200)
+check("ويدجت من دومين غريب: مرفوض بـ 401",
+      sec_client.post("/chat", json={"message": "ازاي اطلب", "user_id": "w2", "channel": "web"},
+                      headers={"Origin": "https://evil.example"}).status_code == 401)
+
+cors_ok = sec_client.post("/chat", json={"message": "ازاي اطلب", "user_id": "w1", "channel": "web"},
+                          headers={"Origin": "https://remaslandeg.com"})
+cors_bad = sec_client.post("/chat", json={"message": "ازاي اطلب", "user_id": "w2", "channel": "web"},
+                           headers={"Origin": "https://evil.example"})
+check("CORS مقيّد على الدومين المسموح بس",
+      cors_ok.headers.get("Access-Control-Allow-Origin") == "https://remaslandeg.com"
+      and cors_bad.headers.get("Access-Control-Allow-Origin") is None)
+
+check("المسار القديم /dashboard بيرجع 404 لما نغيّر DASHBOARD_PATH",
+      sec_client.get("/dashboard", headers=auth).status_code == 404)
+check("المسار المخفي الجديد شغال بالباسورد الصح",
+      sec_client.get("/rl-hidden-9x", headers=auth).status_code == 200)
+
+os.environ["DASHBOARD_PASSWORD"] = ""
+check("لما DASHBOARD_PASSWORD فاضي: الداشبورد بيرجع 404 مش 403",
+      sec_client.get("/rl-hidden-9x").status_code == 404)
+
+# قفل الـ IP بعد 5 محاولات باسورد غلط
+os.environ["DASHBOARD_PASSWORD"] = "selfcheck-pass"
+dashboard.reset_auth_limits()
+wrong_auth = {"Authorization": "Basic " + base64.b64encode(b"x:wrong-pass").decode()}
+for _ in range(5):
+    sec_client.get("/rl-hidden-9x", headers=wrong_auth)
+check("بعد 5 محاولات باسورد غلط: الـ IP بيتقفل بـ 429 حتى لو الباسورد صح",
+      sec_client.get("/rl-hidden-9x", headers=auth).status_code == 429)
+dashboard.reset_auth_limits()
+os.environ["APP_API_KEY"] = ""
+os.environ["DASHBOARD_PATH"] = "/dashboard"
 
 passed = sum(results)
 print(f"\nالنتيجة: {passed} من {len(results)} نجحوا")

@@ -19,6 +19,21 @@ GEMINI_FALLBACK_MODELS = [
 GEMINI_MODELS = [GEMINI_MODEL] + [m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]
 GEMINI_TIMEOUT = int(os.getenv("GEMINI_TIMEOUT", "8"))                    # ثواني لكل موديل
 GEMINI_LIMIT_PER_HOUR = int(os.getenv("GEMINI_LIMIT_PER_HOUR", "20"))     # لكل مستخدم
+GEMINI_LIMIT_PER_IP_HOUR = int(os.getenv("GEMINI_LIMIT_PER_IP_HOUR", "60"))           # لكل IP في الساعة
+GEMINI_GLOBAL_LIMIT_PER_HOUR = int(os.getenv("GEMINI_GLOBAL_LIMIT_PER_HOUR", "300"))  # حد كلي للسيرفر في الساعة
+GEMINI_GLOBAL_LIMIT_PER_DAY = int(os.getenv("GEMINI_GLOBAL_LIMIT_PER_DAY", "2000"))   # حد كلي للسيرفر في اليوم
+
+# ---------- الحماية والداشبورد ----------
+APP_API_KEY = os.getenv("APP_API_KEY", "").strip()
+ALLOWED_ORIGINS = [
+    o.strip().rstrip("/")
+    for o in os.getenv("ALLOWED_ORIGINS", "https://remaslandeg.com,https://www.remaslandeg.com").split(",")
+    if o.strip()
+]
+TRUST_PROXY = os.getenv("TRUST_PROXY", "false").lower() == "true"
+DASHBOARD_PATH = "/" + (os.getenv("DASHBOARD_PATH", "/dashboard").strip().strip("/") or "dashboard")
+DASHBOARD_MAX_ATTEMPTS = int(os.getenv("DASHBOARD_MAX_ATTEMPTS", "5"))
+DASHBOARD_LOCKOUT_SECONDS = int(os.getenv("DASHBOARD_LOCKOUT_SECONDS", "900"))
 
 # ---------- موقع الشركة (مصدر المعلومات) ----------
 WEBSITE_BASE_URL = os.getenv("WEBSITE_BASE_URL", "https://remaslandeg.com").rstrip("/")

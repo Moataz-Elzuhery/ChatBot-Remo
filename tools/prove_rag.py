@@ -52,13 +52,16 @@ class Offline:
         ]
         for p in self._patches:
             p.start()
-        from chatbot import create_app
+        from chatbot import create_app, get_dashboard_path
         self.client = create_app().test_client()
+        self.dash = get_dashboard_path()
         import base64
         self.auth = {"Authorization": "Basic " + base64.b64encode(b"x:proof-pass").decode()}
+        api_key = os.getenv("APP_API_KEY", "").strip()
+        self.chat_headers = {"X-API-Key": api_key} if api_key else {}
 
     def chat(self, message):
-        return self.client.post("/chat", json={"message": message, "user_id": USER}).get_json()["reply"]
+        return self.client.post("/chat", json={"message": message, "user_id": USER}, headers=self.chat_headers).get_json()["reply"]
 
     def post(self, path, **data):
         return self.client.post(path, data=data, headers=self.auth).status_code
@@ -76,6 +79,10 @@ class Live:
         password = os.getenv("DASHBOARD_PASSWORD", "")
         if not password:
             sys.exit("DASHBOARD_PASSWORD مش موجود في .env")
+        from chatbot import get_dashboard_path
+        self.dash = get_dashboard_path()
+        api_key = os.getenv("APP_API_KEY", "").strip()
+        self.chat_headers = {"X-API-Key": api_key} if api_key else {}
         self.auth = ("admin", password)
         self.gemini_calls = None
         try:
@@ -85,7 +92,12 @@ class Live:
             sys.exit(f"السيرفر مش شغال على {self.base}: {e}")
 
     def chat(self, message):
-        r = self.requests.post(self.base + "/chat", json={"message": message, "user_id": USER}, timeout=60)
+        r = self.requests.post(
+            self.base + "/chat",
+            json={"message": message, "user_id": USER},
+            headers=self.chat_headers,
+            timeout=60,
+        )
         return r.json()["reply"]
 
     def post(self, path, **data):
@@ -157,7 +169,7 @@ def main():
         target = found[0]
 
         step("3) المسؤول بيراجع ويعتمد إجابة (زي ما هيعمل من الداشبورد)")
-        status = bot.post(f"/dashboard/questions/{target['id']}/approve", csrf=token, question=QUESTIONS[0],
+        status = bot.post(f"{bot.dash}/questions/{target['id']}/approve", csrf=token, question=QUESTIONS[0],
                           variants="\n".join(QUESTIONS), answer=ANSWER_1)
         entries = kb_rows()
         check(status in (200, 303) and len(entries) == 1, "الإجابة المعتمدة اتخزنت في قاعدة المعرفة", f"HTTP {status} | {entries}")
@@ -178,17 +190,17 @@ def main():
             check(len(bot.gemini_calls) == before, "Gemini ماتسألش خالص (الرد من المعرفة المعتمدة)")
 
         step("5) تعديل إجابة قديمة: البوت يستخدم النسخة الجديدة فوراً")
-        bot.post(f"/dashboard/knowledge/{kid}/save", csrf=token, question=QUESTIONS[0], variants="\n".join(QUESTIONS), answer=ANSWER_2)
+        bot.post(f"{bot.dash}/knowledge/{kid}/save", csrf=token, question=QUESTIONS[0], variants="\n".join(QUESTIONS), answer=ANSWER_2)
         reply = bot.chat(LEARNED_Q)
         print(f"   البوت بعد التعديل: {reply}")
         check(reply == ANSWER_2, "الرد اتغير للنسخة المعدلة بدون أي restart")
 
         step("6) قاعدة المنيو للأسعار: إجابة معتمدة فيها سعر بتترفض")
-        bot.post(f"/dashboard/knowledge/{kid}/save", csrf=token, question=QUESTIONS[0], variants="", answer="سعره 75 جنيه")
+        bot.post(f"{bot.dash}/knowledge/{kid}/save", csrf=token, question=QUESTIONS[0], variants="", answer="سعره 75 جنيه")
         check(kb_rows()[0]["answer"] == ANSWER_2, "الإجابة اللي فيها سعر اترفضت والنسخة القديمة لسه موجودة")
 
         step("7) تعطيل الإجابة: البوت يبطل يستخدمها")
-        bot.post(f"/dashboard/knowledge/{kid}/toggle", csrf=token)
+        bot.post(f"{bot.dash}/knowledge/{kid}/toggle", csrf=token)
         reply = bot.chat(LEARNED_Q)
         check(ANSWER_2 not in reply and ANSWER_1 not in reply, "بعد التعطيل البوت مابيردش بالإجابة")
     finally:

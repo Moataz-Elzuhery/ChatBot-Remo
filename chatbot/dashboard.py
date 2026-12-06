@@ -1,15 +1,23 @@
 # داشبورد بسيط: بيقرا ملف الإكسل بتاع الأسئلة غير المجابة ويعرضها في صفحة /dashboard
 import hmac
 import os
-from collections import Counter
+import threading
+import time
+from collections import Counter, defaultdict, deque
 from datetime import date, datetime, timedelta
 
 from flask import Blueprint, Response, render_template, request
 
+from chatbot import config
+from chatbot.routes import get_client_ip
 from chatbot.services import store
 from chatbot.services.text_utils import normalize
 
 bp = Blueprint("dashboard", __name__)
+
+_auth_lock = threading.Lock()
+_failed_logins = defaultdict(deque)
+_locked_until = {}
 
 # كل سبب: اسمه بالعربي + إيه اللي المفروض نعمله
 REASONS = {
@@ -21,16 +29,49 @@ REASONS = {
 CHANNELS = {"web": "الموقع", "app": "التطبيق", "whatsapp": "واتساب"}
 
 
+def reset_auth_limits():
+    """لتصفير قفل محاولات الدخول في الاختبارات."""
+    with _auth_lock:
+        _failed_logins.clear()
+        _locked_until.clear()
+
+
 def check_password():
     """لو الباسورد صح بترجع None، لو غلط بترجع الرد اللي هيتبعت للمتصفح."""
     password = os.getenv("DASHBOARD_PASSWORD", "")
     if not password:
-        return "الداشبورد مقفول. ضيف DASHBOARD_PASSWORD في ملف .env", 403
+        # 404 بدل 403 علشان مانكشفش إن فيه لوحة تحكم أصلاً
+        return "", 404
+
+    ip = get_client_ip()
+    now = time.time()
+    max_attempts = config.DASHBOARD_MAX_ATTEMPTS
+    lockout = config.DASHBOARD_LOCKOUT_SECONDS
+
+    with _auth_lock:
+        if now < _locked_until.get(ip, 0):
+            return Response("محاولات دخول كثيرة، برجاء المحاولة لاحقاً", 429)
 
     auth = request.authorization  # اليوزر والباسورد اللي المتصفح بيسأل عليهم
-    typed = auth.password if auth and auth.password else ""
-    if not hmac.compare_digest(typed.encode(), password.encode()):
+    if auth is None:
         return Response("محتاج باسورد", 401, {"WWW-Authenticate": 'Basic realm="RemasLand"'})
+
+    typed = auth.password or ""
+    if not hmac.compare_digest(typed.encode(), password.encode()):
+        with _auth_lock:
+            q = _failed_logins[ip]
+            while q and now - q[0] > lockout:
+                q.popleft()
+            q.append(now)
+            if len(q) >= max_attempts:
+                _locked_until[ip] = now + lockout
+                q.clear()
+                print(f"[dashboard] قفل مؤقت للـ IP {ip} بعد {max_attempts} محاولات دخول غلط")
+        return Response("محتاج باسورد", 401, {"WWW-Authenticate": 'Basic realm="RemasLand"'})
+
+    with _auth_lock:
+        _failed_logins.pop(ip, None)
+        _locked_until.pop(ip, None)
     return None
 
 
@@ -63,7 +104,7 @@ def read_questions():
     return questions
 
 
-@bp.route("/dashboard")
+@bp.route("", strict_slashes=False)
 def dashboard():
     denied = check_password()
     if denied:

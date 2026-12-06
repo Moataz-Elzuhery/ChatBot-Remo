@@ -40,7 +40,12 @@
    (دومين + شهادة SSL). الطرق: reverse proxy (nginx / Caddy / IIS) مع فتح بورت 443،
    أو Cloudflare Tunnel (من غير فتح بورتات).
 2. اسمح من برا بـ: /chat و /health بس (و /webhook لو واتساب متفعل).
-3. امنع /dashboard من الإنترنت، واسمح بيه من شبكة الشركة بس.
+3. امنع مسار الداشبورد (`DASHBOARD_PATH`، الافتراضي `/dashboard`) من الإنترنت، واسمح بيه من شبكة الشركة بس.
+4. إعدادات الحماية الموصى بيها في `.env` قبل النشر:
+   - `APP_API_KEY`: مفتاح سري يتبعت في هيدر `X-API-Key` للعملاء الخارجيين (ويدجت الموقع بيعدّي تلقائياً من الدومينات اللي في `ALLOWED_ORIGINS`).
+   - `TRUST_PROXY=true`: لو السيرفر ورا Cloudflare Tunnel أو nginx (عشان ياخد IP العميل الحقيقي).
+   - `DASHBOARD_PATH`: غيّره لمسار مخفي مثل `/rl-admin-8f3k` مع `DASHBOARD_PASSWORD` طويل وعشوائي.
+   - حدود Gemini: `GEMINI_LIMIT_PER_HOUR` (للمستخدم)، `GEMINI_LIMIT_PER_IP_HOUR` (للـ IP)، و`GEMINI_GLOBAL_LIMIT_PER_HOUR` / `GEMINI_GLOBAL_LIMIT_PER_DAY` (للسيرفر كله).
 
 ## بعد التشغيل
 - النسخ الاحتياطي: فولدر logs/ وملف .env.

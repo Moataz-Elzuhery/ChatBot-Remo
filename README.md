@@ -1,272 +1,375 @@
-# RemasLand Chatbot
+<div align="center">
 
-بوت خدمة عملاء لشركة **ريماس لاند** (ألبان). بيرد على أسئلة العملاء عن المنتجات والأسعار والعروض وطرق الطلب، بأسلوب رسمي ومهذب، وبيفتكر سياق المحادثة. القنوات: **تطبيق الموبايل (Flutter)** و**ويدجت الموقع**، و**واتساب** (اختياري، مقفول افتراضياً).
+# 🤖 RemasLand Chatbot — ريمو (Remo)
 
-مبني بـ Python و Flask، والذكاء الاصطناعي من Gemini، والأسعار من ملف `menu.xlsx`.
+**المساعد الآلي الذكي لخدمة عملاء شركة ريماس لاند (RemasLand)**  
+*ردود فورية على الأسعار والعروض • ذاكرة محادثة سياقية • تعلّم منضبط بالـ RAG • حماية إنتاجية • جاهز لأي قناة*
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-3.0-000000?style=for-the-badge&logo=flask&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Gemini](https://img.shields.io/badge/AI-Gemini%20API-4285F4?style=for-the-badge&logo=google&logoColor=white)
+![Tests](https://img.shields.io/badge/Self%20Check-61%2F61%20Passing-0E9F86?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-Active%20Development-D9822B?style=for-the-badge)
+
+[التشغيل السريع](#التشغيل-خطوة-بخطوة) • [المعمارية](#المعمارية-وتدفق-الرسائل) • [الداشبورد والـ RAG](#لوحة-المتابعة-ونظام-التعلم-rag) • [الـ API والقنوات](#الربط-مع-القنوات-والـ-api) • [الإعدادات](#إعدادات-البيئة-env) • [قابلية التطوير](#قابلية-التطوير-والتوسع) • [حل المشاكل](#حلول-سريعة-لأشهر-المشاكل)
+
+</div>
 
 ---
 
-## حالة المشروع
+## 📑 فهرس المحتويات
 
-| الجزء | الحالة |
+1. [نظرة عامة وحالة المشروع](#نظرة-عامة-وحالة-المشروع)
+2. [المعمارية وتدفق الرسائل](#المعمارية-وتدفق-الرسائل)
+3. [التشغيل خطوة بخطوة (Docker / Python / الإنتاج)](#التشغيل-خطوة-بخطوة)
+4. [فتح الشات بوت ولوحة المتابعة](#فتح-الشات-بوت-ولوحة-المتابعة)
+5. [لوحة المتابعة ونظام التعلّم (RAG)](#لوحة-المتابعة-ونظام-التعلم-rag)
+6. [الربط مع القنوات والـ API](#الربط-مع-القنوات-والـ-api)
+7. [تحديث المنيو والأسعار (`menu.xlsx`)](#تحديث-المنيو-والأسعار)
+8. [إعدادات البيئة (`.env`) والحماية](#إعدادات-البيئة-env)
+9. [أدوات الفحص والتشخيص (`tools/`)](#أدوات-الفحص-والتشخيص)
+10. [هيكل المشروع وربط الملفات](#هيكل-المشروع-وربط-الملفات)
+11. [قابلية التطوير والتوسّع وخارطة الطريق](#قابلية-التطوير-والتوسع)
+12. [حلول سريعة لأشهر المشاكل](#حلول-سريعة-لأشهر-المشاكل)
+
+---
+
+## نظرة عامة وحالة المشروع
+
+**ريمو (Remo)** هو شات بوت خدمة عملاء لشركة **ريماس لاند** يتحدث باللهجة المصرية الرسمية المهذبة، ومصمم بمعمارية معيارية (Modular) تجمع بين **البحث المباشر في المنيو الرسمي**، و**الردود الجاهزة**، و**التعلّم المنضبط عبر RAG**، و**الذكاء الاصطناعي (Gemini)**، مع طبقات حماية جاهزة للإنتاج.
+
+| المكوّن | الحالة | التفاصيل والرابط |
+|---|:---:|---|
+| المحادثة السياقية والذاكرة المستقلة لكل عميل | ✅ شغّال | يفهم المتابعات (*«وبكام ده؟»*) ولا يكرر الترحيب — [conversation.py](chatbot/services/conversation.py) |
+| محرك البحث في المنيو والعروض (`menu.xlsx`) | ✅ شغّال | ~229 صنفاً، تصحيح إملائي، وتحديث فوري بدون Restart — [قسم المنيو](#تحديث-المنيو-والأسعار) |
+| الردود الجاهزة + معرفة الموقع والمتجر | ✅ شغّال | 12 نية جاهزة + كاش تلقائي من الموقع وWooCommerce — [intents.py](chatbot/data/intents.py) |
+| لوحة المراجعة والموافقة البشرية | ✅ شغّال | تجميع المتشابه، اقتراح Gemini كمسودة، واعتماد يدوي — [قسم الداشبورد](#لوحة-المتابعة-ونظام-التعلم-rag) |
+| **التعلّم من الإجابات المعتمدة (RAG)** | ✅ شغّال | رد فوري من المعرفة المعتمدة + عدّاد `hits` + رفض الأسعار — [knowledge_base.py](chatbot/services/knowledge_base.py) |
+| **النسخة الصوتية للردود (`speech`)** | ✅ شغّال | نص منظّف جاهز للقراءة الصوتية (TTS) مع كل رد — [speech.py](chatbot/services/speech.py) |
+| **طبقات الحماية الإنتاجية** | ✅ شغّال | مفتاح `X-API-Key`، حد كلي وحد IP لـ Gemini، مسار داشبورد مخفي، قفل Brute-Force، وتقييد `CORS` — [قسم الإعدادات](#إعدادات-البيئة-env) |
+| قناة واتساب (Meta Cloud API) | ✅ جاهزة | تُفعّل من `.env` مع تحقق توقيع `HMAC-SHA256` — [قسم واتساب](#3-قناة-واتساب-meta-cloud-api) |
+| **التطويرات القادمة (Semantic RAG + لوحة متقدمة)** | 🚧 قيد التطوير | المشروع مصمّم للتوسّع المستمر — [خارطة الطريق](#قابلية-التطوير-والتوسع) |
+
+> [!TIP]
+> تم التحقق من جميع المكونات بـ **61 اختباراً تلقائياً** في [self_check.py](tools/self_check.py) وإثبات حي كامل للـ RAG على Docker في [prove_rag.py](tools/prove_rag.py).
+
+---
+
+## المعمارية وتدفق الرسائل
+
+يعتمد البوت على **محرك قرار هجين من 6 خطوات** في [reply_engine.py](chatbot/services/reply_engine.py)، بحيث يرد بأسرع وأدق مصدر متاح قبل استهلاك حصة الذكاء الاصطناعي:
+
+```mermaid
+flowchart TD
+    C1["🌐 ويدجت الموقع (Web)"] -->|POST /chat| R["routes.py<br/>فحص المفتاح / الدومين + IP"]
+    C2["📱 أي تطبيق / عميل API"] -->|POST /chat + X-API-Key| R
+    C3["💬 واتساب (Meta Cloud API)"] -->|POST /webhook + HMAC| WA["channels/whatsapp.py"]
+
+    R --> RE["🧠 reply_engine.py (محرك القرار)"]
+    WA --> RE
+    RE <--> MEM["ذاكرة الجلسة<br/>conversation.py"]
+
+    RE --> S1{"1) سعر صنف في المنيو؟"}
+    S1 -->|نعم| A1["رد فوري من menu.xlsx<br/>(بدون Gemini)"]
+    S1 -->|لا| S2{"2) إجابة معتمدة قوية (RAG)؟"}
+    S2 -->|نعم| A2["رد فوري من kb_entries<br/>+ زيادة عدّاد hits"]
+    S2 -->|لا| S3{"3) سؤال عام عن العروض؟"}
+    S3 -->|نعم| A3["أكبر 4 عروض توفيراً"]
+    S3 -->|لا| S4{"4) كلمة مفتاحية جاهزة؟"}
+    S4 -->|نعم| A4["رد جاهز من 12 نية"]
+    S4 -->|لا| RL{"5) فحص حدود Gemini<br/>(مستخدم + IP + حد كلي)"}
+
+    RL -->|تجاوز الحد| A5["رسالة ضغط مؤقت / حد استخدام<br/>(بدون تسجيل في القاعدة)"]
+    RL -->|مسموح| GEM["Gemini Client<br/>موديلات احتياطية + Cooldown"]
+
+    WK["كاش الموقع + المنيو + RAG القريب"] --> GEM
+    GEM -->|رد ناجح| A6["إرسال الرد + تسجيل للمراجعة فقط"]
+    GEM -->|غير متأكد / عطل| UN["6) استيضاح ← الخط الساخن 15446<br/>+ تسجيل وتجميع في SQLite"]
+```
+
+---
+
+## التشغيل خطوة بخطوة
+
+### الخطوة 0 — تجهيز ملف `.env` (مرة واحدة)
+انسخ نموذج الإعدادات [.env.example](.env.example) باسم `.env`، وحط على الأقل مفتاح Gemini وباسورد الداشبورد:
+
+```powershell
+copy .env.example .env
+```
+
+> [!IMPORTANT]
+> الحد الأدنى للتشغيل: `GEMINI_API_KEY` و `DASHBOARD_PASSWORD`.  
+> قبل النشر العام يُفضّل إضافة `APP_API_KEY` وتغيير `DASHBOARD_PATH` (انظر [جدول الإعدادات](#إعدادات-البيئة-env)).
+
+---
+
+### الطريقة أ: التشغيل بـ Docker (الأسهل والموصى بها)
+
+**المتطلب:** تثبيت وتشغيل **Docker Desktop**.
+
+1. **التشغيل السريع على Windows:** اضغط مرتين على [start.bat](start.bat) (بيجهّز فولدر `menu` ويبني ويشغّل الكونتينر تلقائياً).
+2. **أو من التيرمينال (PowerShell / Bash):**
+   ```powershell
+   mkdir menu
+   copy chatbot\data\menu.xlsx menu\menu.xlsx
+   docker compose up -d --build
+   ```
+
+**الأوامر اللي هتحتاجها دايماً مع Docker:**
+| عايز تعمل إيه؟ | الأمر |
 |---|---|
-| فهم الأسئلة والمحادثة المتتابعة، الأسلوب الرسمي | ✅ شغال |
-| البحث في المنيو (أسعار، عروض) بدون اختراع بيانات | ✅ شغال |
-| ذاكرة محادثة مستقلة لكل عميل | ✅ شغال (في الذاكرة، شوف [حدود](#حدود-معروفة)) |
-| تسجيل الأسئلة غير المجابة وتجميع المتشابه | ✅ شغال |
-| اقتراح إجابة بـ Gemini + موافقة المسؤول + إدارة المعرفة | ✅ شغال (المرحلة 2) |
-| **استخدام الإجابات المعتمدة في الرد (RAG)** | ⏳ **لسه** (المرحلة 3) |
-| مفتاح حماية للتطبيق + حد كلي لاستخدام Gemini | ⏳ **لسه** (المرحلة 4) |
-| ربط الأسعار بـ API بدل الإكسل | 💡 اختياري، مش مطلوب دلوقتي |
-
-> **مهم:** الإجابات اللي المسؤول بيعتمدها بتتخزن في قاعدة المعرفة، لكن البوت **مش بيستخدمها في الرد لسه**. ده شغل المرحلة 3. والبوت **مابيتعلمش من ردوده لوحده**، وده مقصود (شوف [التعلم](#التعلم-والموافقة-البشرية)).
-
-الاختبار التلقائي (`tools/self_check.py`) بيجرب 29 سلوك بـ Gemini محاكى. ما اتجربش على بيئة حقيقية: **كود Flutter، وDocker، وربط Meta (واتساب)، وردود Gemini الحقيقية**.
+| تطبيق تعديل جديد في ملف `.env` | `docker compose up -d --force-recreate` |
+| تطبيق تعديل جديد في الكود | `docker compose up -d --build` |
+| متابعة اللوج لحظياً | `docker compose logs -f chatbot` |
+| إيقاف السيرفر | `docker compose down` |
+| فحص قاعدة البيانات داخل الكونتينر | `docker exec remasland-chatbot python tools/show_db.py` |
 
 ---
 
-## إزاي بيرد (ترتيب القرار)
+### الطريقة ب: التشغيل المحلي بـ Python (للتطوير والتجربة السريعة)
 
-كل رسالة بتعدي على الخطوات دي بالترتيب، وأول خطوة تنفع بترد:
-
-```
-رسالة العميل
-   │
-   ├─ 1) المنيو + سؤال عن سعر صنف ؟ ──► رد مباشر من menu.xlsx (من غير Gemini)
-   ├─ 2) سؤال عام عن العروض ؟        ──► أكبر 4 عروض توفيراً + فتح الكلام على الأقسام
-   ├─ 3) كلمة مفتاحية ؟              ──► رد جاهز (تحية، شكر، تواصل، فروع، طرق الطلب، تعريف...)
-   ├─ 4) Gemini                      ──► من معلومات الموقع + المنيو + سياق المحادثة
-   └─ 5) معرفش                       ──► أول مرة: "مش متأكد إني فهمت قصدك، ممكن توضح أكتر؟"
-                                         تاني مرة: نفس الرسالة + الخط الساخن
-```
-
-تفاصيل مهمة:
-- **الأسعار بتيجي من المنيو بس**، حتى Gemini بياخدها من المنيو ومابيألفش.
-- **الأسئلة المتتابعة:** "بكام الزبادي اليوناني" ثم "وبكام ده" بتتفهم، لأن البوت بيفتكر آخر صنف اتكلمنا عنه.
-- **الترحيب في أول رسالة بس.** باقي المحادثة بتكمل على طول.
-- لو Gemini وقع وسؤال العميل عن صنف: بيجاوب من المنيو. ولو السؤال عام: "نعتذر لحضرتك، حدثت مشكلة مؤقتة...".
-- العميل اللي وصل لحد الاستخدام بياخد رسالة مخصصة ومابتتسجلش كنقص معرفة.
-
----
-
-## هيكل المشروع
-
-```
-remasland-chatbot/
-├── run.py                      تشغيل للتجربة على جهازك
-├── wsgi.py                     تشغيل الإنتاج (waitress)
-├── requirements.txt
-├── Dockerfile · docker-compose.yml · .dockerignore · start.bat
-├── .env.example                نموذج الإعدادات (انسخه باسم .env)
-├── DEPLOY.md                   دليل النشر لقسم الـ IT
-├── chatbot/
-│   ├── __init__.py             create_app + تسجيل المسارات
-│   ├── config.py               قراءة الإعدادات من .env
-│   ├── routes.py               /  و  /chat  و  /health
-│   ├── dashboard.py            /dashboard (إحصائيات)
-│   ├── admin.py                /dashboard/questions  و  /dashboard/knowledge
-│   ├── channels/whatsapp.py    قناة واتساب (اختيارية)
-│   ├── data/
-│   │   ├── menu.xlsx           المنيو (مصدر الأسعار)
-│   │   ├── intents.py          الردود الجاهزة والكلمات المفتاحية
-│   │   ├── messages.py         الرسائل الثابتة (توضيح، اعتذار...)
-│   │   └── company_info.py     معلومات احتياطية + تعليمات Gemini
-│   ├── services/
-│   │   ├── reply_engine.py     المخ: بيقرر مين يرد
-│   │   ├── menu_search.py      البحث في المنيو والعروض
-│   │   ├── keyword_matcher.py  مطابقة الكلمات المفتاحية
-│   │   ├── conversation.py     ذاكرة المحادثة
-│   │   ├── gemini_client.py    الاتصال بـ Gemini (موديلات احتياطية)
-│   │   ├── website_knowledge.py  معلومات من remaslandeg.com (كاش)
-│   │   ├── store.py            قاعدة بيانات SQLite
-│   │   ├── suggester.py        اقتراح إجابة بـ Gemini
-│   │   ├── kb_rules.py         قواعد الإجابات المعتمدة (منع الأسعار)
-│   │   ├── rate_limiter.py     حد استخدام Gemini لكل عميل
-│   │   └── text_utils.py       توحيد النص العربي
-│   ├── static/                 chatbot.js/css (الويدجت) · dashboard.js/css · admin.js
-│   └── templates/              index.html · dashboard.html · admin_*.html
-├── tools/                      أدوات فحص وتجربة (شوف تحت)
-└── logs/                       بتتولد لوحدها: chatbot.db · website_cache.json
-```
-
----
-
-## التشغيل المحلي
-
-المطلوب: **Python 3.10+**.
+**المتطلب:** **Python 3.10+** (ولو Docker شغّال، وقّفه الأول بـ `docker compose down` عشان بورت `5000` يفضى).
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\activate            # Mac/Linux: source .venv/bin/activate
+.venv\Scripts\activate                  # على Mac/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env            # وبعدين املا .env (شوف الإعدادات تحت)
 python run.py
 ```
 
-| الرابط | إيه هو |
-|---|---|
-| `http://localhost:5000` | صفحة الويدجت |
-| `http://localhost:5000/health` | لازم يرجع `{"status":"ok"}` |
-| `http://localhost:5000/dashboard` | الداشبورد (يوزر أي حاجة، الباسورد `DASHBOARD_PASSWORD`) |
-
-للتطوير مع إعادة تشغيل تلقائية: `set FLASK_DEBUG=1` قبل `python run.py`. وللتجربة من التيرمينال بذاكرة: `python tools/chat_cli.py`.
-
-> الـ `debug` مقفول افتراضياً. وماينفعش تستخدم `run.py` على سيرفر حقيقي.
+- لتشغيل وضع التطوير (إعادة تشغيل تلقائية عند تعديل الكود): `set FLASK_DEBUG=1` قبل `python run.py`.
+- لرؤية المسار اللي رد على كل رسالة في التيرمينال (منيو / RAG / نية / Gemini): `set CHAT_DEBUG=1`.
 
 ---
 
-## الإعدادات (`.env`)
+### الطريقة ج: التشغيل الإنتاجي بدون Docker (Waitress)
 
-| المتغير | مطلوب؟ | الوصف |
+على سيرفر الشركة (Windows Server أو Linux)، استخدم [wsgi.py](wsgi.py) مع Waitress بدل `run.py`:
+
+```powershell
+waitress-serve --listen=0.0.0.0:5000 --threads=16 wsgi:app
+```
+
+> [!WARNING]
+> شغّل السيرفر دائماً كـ **Process واحد** (`--threads=16`) لأن الذاكرة وحدود الاستخدام والكاش محفوظة في الـ RAM.  
+> لدليل النشر الكامل (systemd، NSSM، HTTPS، وCloudflare Tunnel) راجع **[DEPLOY.md](DEPLOY.md)**.
+
+---
+
+## فتح الشات بوت ولوحة المتابعة
+
+بعد التشغيل، افتح المتصفح وجرّب الروابط دي فوراً:
+
+| الصفحة | الرابط | ملاحظات الفتح |
 |---|---|---|
-| `GEMINI_API_KEY` | ✅ | مفتاح Gemini. من غيره الأسعار والردود الجاهزة بتشتغل، لكن Gemini لأ |
-| `GEMINI_MODEL` | | الموديل الأساسي (الافتراضي `gemini-flash-lite-latest`) |
-| `GEMINI_FALLBACK_MODELS` | | موديلات احتياطية بالترتيب، مفصولة بفاصلة |
-| `GEMINI_TIMEOUT` | | ثواني الانتظار لكل موديل (الافتراضي 8) |
-| `GEMINI_LIMIT_PER_HOUR` | | عدد طلبات Gemini لكل عميل في الساعة (الافتراضي 20) |
-| `DASHBOARD_PASSWORD` | ✅ | باسورد الداشبورد وشاشات المراجعة. **لو فاضي الصفحات بترجع 403** |
-| `LOG_UNANSWERED` | | `true` لتسجيل الأسئلة غير المجابة |
-| `WEBSITE_BASE_URL` | | الافتراضي `https://remaslandeg.com` |
-| `WEBSITE_CACHE_HOURS` | | كل كام ساعة معلومات الموقع تتحدث (الافتراضي 6) |
-| `MENU_FILE` | | مسار بديل لملف المنيو (بيستخدمه Docker) |
-| `HOTLINE` · `SUPPORT_PHONE` · `SUPPORT_EMAIL` | | بيانات التواصل في الردود (افتراضياً من الموقع) |
-| `CHAT_DEBUG` | | `1` لطباعة مين رد على كل رسالة في التيرمينال |
-| `WHATSAPP_*` | | شوف [واتساب](#واتساب-اختياري) |
+| **تجربة الشات (الويدجت)** | `http://localhost:5000/` | اضغط على أيقونة الشات 💬 أسفل اليسار وابدأ المحادثة |
+| **فحص سلامة السيرفر** | `http://localhost:5000/health` | لازم يرجّع `{"status":"ok"}` |
+| **لوحة المتابعة الرئيسية** | `http://localhost:5000/dashboard` *(أو `DASHBOARD_PATH`)* | **اليوزر:** أي اسم (مثل `admin`) • **الباسورد:** `DASHBOARD_PASSWORD` |
+| **مراجعة الأسئلة (RAG)** | `http://localhost:5000/<DASHBOARD_PATH>/questions` | مراجعة الأسئلة غير المجابة وردود Gemini واعتمادها |
+| **المعرفة المعتمدة** | `http://localhost:5000/<DASHBOARD_PATH>/knowledge` | إدارة الإجابات المعتمدة ومتابعة عدّاد `hits` |
 
-**الأسرار:** `.env` ماينفعش يترفع على Git ولا يتبعت لحد. لو مفتاح اتكشف، غيّره فوراً.
-
----
-
-## الـ API (للتطبيق والويدجت)
-
-### `POST /chat`
-```json
-{ "message": "بكام الزبادي اليوناني", "user_id": "معرف ثابت لكل جهاز", "channel": "web" }
-```
-```json
-{ "reply": "بالتأكيد يا فندم:\n• زبادي يوناني: 36 جنيه ..." }
-```
-
-- `message`: نص السؤال (أقصى 500 حرف).
-- `user_id`: **مهم.** معرف ثابت لكل جهاز/زائر، بيستخدمه البوت للذاكرة وحد الاستخدام. من غيره بيستخدم IP العميل (وده بيخلط العملاء ورا نفس الشبكة).
-- `channel`: `"web"` للويدجت. أي طلب فيه `user_id` من غير `channel="web"` بيتسجل كـ **"تطبيق"**.
-- الرد دايماً `200` وفيه `reply`. الرد ممكن يتأخر لحد **~16 ثانية** في الزحمة، فخلي الـ timeout في التطبيق **25 ثانية** على الأقل.
-- الرد نص عادي (فيه أسطر جديدة ونقط `•`)، من غير markdown.
-
-### `GET /health`
-بيرجع `{"status":"ok"}` للمراقبة.
-
-**ربط تطبيق Flutter:** استخدم ملفي `chat_service.dart` و`chat_page.dart` (متسلمين للمهندس)، ولازم رابط السيرفر يكون **HTTPS عام** (`localhost` مش بيوصل لموبايل العميل). للتجربة على موبايل حقيقي استخدم `ngrok http 5000`.
-
----
-
-## المنيو (`menu.xlsx`)
-
-الشيت المستخدم: **"قاعدة البيانات الموحدة"** (الصف 1 عنوان، الصف 2 أسماء الأعمدة). ترتيب الأعمدة:
-كود · مجموعة · قسم · وحدة التسعير · الاسم · التفاصيل · **السعر الحالي** · السعر الأصلي · ... · **الحالة** (آخر عمود، `متاح` أو `نشط`).
-
-لتحديث الأسعار: **استبدل الملف** `chatbot/data/menu.xlsx` (أو الملف في `MENU_FILE`). البوت بيكتشف التغيير ويعيد التحميل **من غير restart**. الأصناف المتكررة (نفس الاسم والسعر) بتتدمج.
-
-البحث بالكلمات (مش embeddings): بيتحمل الغلطات الإملائية البسيطة وبيتجاهل "ال" و"بال"، لكن مش بيفهم المرادفات (لبن / حليب). لو احتجنا مرادفات بنضيف قاموس صغير.
-
----
-
-## الداشبورد والمراجعة
-
-كلها بنفس الباسورد (`DASHBOARD_PASSWORD`، اليوزر أي حاجة).
-
-- **`/dashboard`** — إحصائيات: إجمالي الأسئلة غير المجابة، آخر 14 يوم، الأكتر تكراراً، الأسباب، آخر الأسئلة (مع بحث وفلتر قناة). بتتحدث تلقائياً كل 30 ثانية.
-- **`/dashboard/questions`** — الأسئلة غير المجابة **مجمعة** (الصيغ المتشابهة في مجموعة واحدة) ومرتبة بالتكرار. من صفحة السؤال: زرار **"اقترح إجابة بـ Gemini"**، تعدل، وبعدين **تحفظ كمسودة** أو **تعتمد** أو **تتجاهل**.
-- **`/dashboard/knowledge`** — الإجابات المعتمدة: تعدل، تعطل، تمسح، أو تضيف يدوي.
-
-### التعلم والموافقة البشرية
-- Gemini **بيكتب مسودة بس**. مفيش إجابة بتدخل قاعدة المعرفة إلا بعد ما المسؤول يضغط "اعتماد".
-- **الأسعار من المنيو بس:** أي إجابة معتمدة فيها سعر ("75 جنيه") بتترفض.
-- الأسئلة المتجاهلة بتفضل متجاهلة حتى لو اتكررت. والمجاوبة اللي اتكررت بتتفتح تاني.
-- ردود Gemini العادية **مابتتحفظش** كمعرفة لوحدها. ده مقصود: البوت يتعلم من الموثوق بس.
-
----
-
-## الاختبار والأدوات (`tools/`)
-
+ولاختبار السيرفر من التيرمينال مباشرة:
 ```powershell
-python tools/self_check.py            # فحص ذاتي (29 اختبار، بـ Gemini محاكى، مفيش استهلاك حصة)
-python tools/self_check.py --live     # + محادثة حقيقية مع Gemini
-python tools/test_menu.py "بكام الزبادي اليوناني"   # بحث في المنيو
-python tools/test_gemini.py           # يشخص Gemini ويقترح الموديلات الشغالة
-python tools/show_website_knowledge.py  # اللي البوت بيعرفه من الموقع
-python tools/show_db.py               # الأسئلة المسجلة مجمعة
-python tools/chat_cli.py              # محادثة بذاكرة من التيرمينال
-python tools/test_api.py http://SERVER:5000 "سؤال"   # تجربة الـ API من أي جهاز
+python tools/test_api.py http://localhost:5000 "بكام الزبادي اليوناني"
 ```
-
-الفحص الذاتي بيستخدم قاعدة بيانات مؤقتة ومابيلمسش بياناتك.
-لتتبع مين بيرد على كل رسالة: `set CHAT_DEBUG=1` وشغل السيرفر.
 
 ---
 
-## النشر
+## لوحة المتابعة ونظام التعلّم (RAG)
 
-التفاصيل الكاملة في **[DEPLOY.md](DEPLOY.md)**. ملخص:
+تم بناء دورة تعلّم منضبطة بالكامل عبر [dashboard.py](chatbot/dashboard.py)، [admin.py](chatbot/admin.py)، [store.py](chatbot/services/store.py)، و[knowledge_base.py](chatbot/services/knowledge_base.py):
 
-```powershell
-pip install waitress
-waitress-serve --listen=0.0.0.0:5000 --threads=16 wsgi:app     # بديل: Docker
-```
+1. **الالتقاط والتجميع التلقائي:** أي سؤال البوت ماعرفش يجاوبه (أو رد عليه Gemini) بيتخزّن في SQLite (`logs/chatbot.db`) وبيتجمع تلقائياً مع الأسئلة المتشابهة في مجموعات (`clusters`).
+2. **المراجعة والاعتماد البشري:** من شاشة `<DASHBOARD_PATH>/questions` يقدر المسؤول:
+   - يضغط **«اقترح إجابة بـ Gemini»** ([suggester.py](chatbot/services/suggester.py)) لكتابة مسودة مبدئية.
+   - يحفظها **كمسودة** أو يعدّلها أو يضغط **«تجاهل»**.
+   - يضغط **«اعتماد»** ← بتنتقل فوراً لجدول المعرفة المعتمدة (`kb_entries`).
+3. **الاستخدام الفوري في الردود (RAG):**
+   - لو سؤال العميل الجديد مطابق بنسبة قوية (≥ 70%) لإجابة معتمدة ← البوت يرد بيها فوراً بدون Gemini ويزوّد عدّاد `hits`.
+   - لو قريب منها (≥ 40%) ← بيبعتها لـ Gemini كمرجع موثوق يصيغ منه الرد.
+   - أي تعديل أو تعطيل من `<DASHBOARD_PATH>/knowledge` بيسري **فوراً بدون Restart**.
 
-- شغّله **كـ process واحد** (حد الاستخدام والكاش والذاكرة في الـ RAM).
-- السيرفر محتاج **خروج** للإنترنت على: `generativelanguage.googleapis.com` (Gemini) و`remaslandeg.com` (معلومات الموقع).
-- التطبيق للعملاء، فالـ API لازم يتفتح من الإنترنت على **HTTPS** (reverse proxy أو Cloudflare Tunnel). **امنع `/dashboard` من الإنترنت** واسمح بيه من شبكة الشركة بس.
-- Docker: `docker compose up -d --build` (أو `start.bat` على Windows). المنيو في `./menu/` والسجلات في volume. Docker Desktop مش مدعوم رسمياً على Windows Server.
-
----
-
-## واتساب (اختياري)
-
-الكود موجود لكن **مقفول**. لتشغيله في `.env`:
-
-```
-WHATSAPP_ENABLED=true
-WHATSAPP_ACCESS_TOKEN=...      # يفضل System User token (التوكن التجريبي بينتهي بعد 24 ساعة)
-WHATSAPP_PHONE_NUMBER_ID=...
-WHATSAPP_VERIFY_TOKEN=...      # أي نص سري، وتكتبه نفسه في Meta
-WHATSAPP_APP_SECRET=...        # ضروري: من غيره الـ webhook بيقبل طلبات مزيفة
-WHATSAPP_NUMBER=...            # اختياري: رقم الدعم، بيظهر منه لينك واتساب في الردود
-```
-
-بعد التشغيل لازم يظهر في اللوج `[whatsapp] القناة شغالة على /webhook`. في Meta اربط الـ Callback URL بـ `https://الدومين/webhook`. ولازم السيرفر يكون خروجه مسموح لـ `graph.facebook.com`.
+> [!IMPORTANT]
+> **قاعدتان أساسيتان في التعلّم:**
+> 1. **لا تعلّم عشوائي:** البوت لا يحفظ ردود Gemini كمعرفة تلقائياً أبداً؛ الاعتماد بيد المسؤول فقط.
+> 2. **الأسعار من المنيو فقط:** [kb_rules.py](chatbot/services/kb_rules.py) يرفض تلقائياً حفظ أي إجابة معتمدة تحتوي على سعر (مثل `75 جنيه`).
 
 ---
 
-## تعديلات شائعة
+## الربط مع القنوات والـ API
 
-| عايز... | عدل |
+### 1) نقطة الشات `POST /chat` (لأي تطبيق أو منصة)
+- **الهيدرز:** `Content-Type: application/json` + `X-API-Key: <APP_API_KEY>` *(مطلوب لو `APP_API_KEY` متحدد في `.env`)*.
+- **الطلب:**
+  ```json
+  {
+    "message": "بكام الزبادي اليوناني",
+    "user_id": "unique-user-or-device-id",
+    "channel": "app"
+  }
+  ```
+- **الرد (`200 OK`):**
+  ```json
+  {
+    "reply": "بالتأكيد يا فندم:\n• زبادي يوناني: 36 جنيه ...",
+    "speech": "بالتأكيد يا فندم. زبادي يوناني 36 جنيه."
+  }
+  ```
+- يُفضّل ضبط `timeout` عند العميل على **25 ثانية** على الأقل (لأن Gemini في حالات التبديل بين الموديلات قد يستغرق حتى 16 ثانية).
+
+### 2) ويدجت الموقع الإلكتروني (Web Widget)
+- ملفات الويدجت: [chatbot.js](chatbot/static/chatbot.js) و[chatbot.css](chatbot/static/chatbot.css).
+- يشتغل بدون مفتاح سري عند إرسال `channel: "web"` بشرط يكون الطلب من نفس السيرفر أو دومين مسجّل في `ALLOWED_ORIGINS`.
+- لتخصيص الألوان والهوية: عدّل متغيرات `:root` في أول [chatbot.css](chatbot/static/chatbot.css).
+
+### 3) قناة واتساب (Meta Cloud API)
+الكود جاهز في [whatsapp.py](chatbot/channels/whatsapp.py) و[whatsapp_client.py](chatbot/services/whatsapp_client.py):
+- فعّلها من `.env` عبر `WHATSAPP_ENABLED=true` ومعاها: `WHATSAPP_ACCESS_TOKEN`، `WHATSAPP_PHONE_NUMBER_ID`، `WHATSAPP_VERIFY_TOKEN`، و`WHATSAPP_APP_SECRET`.
+- في Meta for Developers اربط Webhook Callback URL بـ `https://الدومين/webhook`.
+
+---
+
+## تحديث المنيو والأسعار
+
+- الشيت المقروء في [menu.xlsx](chatbot/data/menu.xlsx): **«قاعدة البيانات الموحدة»** (صف 1 عنوان، صف 2 أعمدة، والعمود الأخير الحالة `متاح` أو `نشط`).
+- **تحديث الأسعار بدون Restart ولا Rebuild:**
+  - **مع Docker:** استبدل `menu/menu.xlsx` فقط.
+  - **بدون Docker:** استبدل `chatbot/data/menu.xlsx` فقط.
+  - [menu_search.py](chatbot/services/menu_search.py) يراقب وقت تعديل الملف ويعيد الفهرسة تلقائياً.
+
+---
+
+## إعدادات البيئة (`.env`)
+
+<details open>
+<summary><strong>عرض جدول جميع متغيرات `.env` (الذكاء الاصطناعي • الحماية • الداشبورد • القنوات)</strong></summary>
+
+| القسم | المتغير | الافتراضي | الوصف |
+|---|---|---|---|
+| **Gemini** | `GEMINI_API_KEY` | *(مطلوب)* | مفتاح Gemini API |
+| | `GEMINI_MODEL` | `gemini-flash-lite-latest` | الموديل الأساسي |
+| | `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash,...` | موديلات احتياطية تتجرب تلقائياً عند العطل |
+| | `GEMINI_TIMEOUT` | `8` | مهلة الانتظار بالثواني لكل موديل |
+| **حدود الاستخدام** | `GEMINI_LIMIT_PER_HOUR` | `20` | الحد لكل مستخدم في الساعة |
+| | `GEMINI_LIMIT_PER_IP_HOUR` | `60` | الحد لكل IP في الساعة (يمنع التحايل بتغيير `user_id`) |
+| | `GEMINI_GLOBAL_LIMIT_PER_HOUR` | `300` | الحد الكلي للسيرفر كله في الساعة |
+| | `GEMINI_GLOBAL_LIMIT_PER_DAY` | `2000` | الحد الكلي للسيرفر كله في اليوم |
+| **الحماية** | `APP_API_KEY` | *(فاضي)* | مفتاح سري لـ `/chat` عبر `X-API-Key` (مفتوح للتطوير لو فاضي) |
+| | `ALLOWED_ORIGINS` | `https://remaslandeg.com,...` | الدومينات المسموحة لويدجت الموقع و`CORS` |
+| | `TRUST_PROXY` | `false` | خلّيها `true` فقط ورا Cloudflare Tunnel أو nginx |
+| **الداشبورد** | `DASHBOARD_PASSWORD` | *(مطلوب)* | باسورد الداشبورد (لو فاضي يرجّع `404`) |
+| | `DASHBOARD_PATH` | `/dashboard` | مسار مخفي للداشبورد مثل `/rl-admin-8f3k` |
+| | `DASHBOARD_MAX_ATTEMPTS` | `5` | محاولات الدخول الخاطئة قبل قفل الـ IP |
+| | `DASHBOARD_LOCKOUT_SECONDS` | `900` | مدة قفل الـ IP بالثواني (15 دقيقة) |
+| **الموقع والمنيو** | `WEBSITE_BASE_URL` | `https://remaslandeg.com` | موقع الشركة لسحب المعلومات والمنتجات |
+| | `WEBSITE_CACHE_HOURS` | `6` | مدة تحديث كاش الموقع بالساعات |
+| | `MENU_FILE` | `chatbot/data/menu.xlsx` | مسار بديل لملف المنيو (يستخدمه Docker) |
+| | `LOG_UNANSWERED` | `true` | تسجيل الأسئلة غير المجابة وردود Gemini |
+| **التواصل وواتساب** | `HOTLINE` · `SUPPORT_PHONE` · `SUPPORT_EMAIL` | `15446` · `0122560550` · `Info@remaslandeg.com` | بيانات التواصل داخل ردود البوت |
+| | `WHATSAPP_*` | — | إعدادات ربط Meta Cloud API (راجع [.env.example](.env.example)) |
+
+</details>
+
+> [!CAUTION]
+> ملف `.env` يحتوي على أسرار حقيقية وهو مستبعد في [.gitignore](.gitignore) — **لا ترفعه على Git أبداً**.
+
+---
+
+## أدوات الفحص والتشخيص
+
+| الأداة | الأمر | الوظيفة |
+|---|---|---|
+| [self_check.py](tools/self_check.py) | `python tools/self_check.py` | 61 اختباراً شاملاً (ذاكرة، منيو، RAG، حماية، صوت) بدون استهلاك حصة |
+| [self_check.py](tools/self_check.py) | `python tools/self_check.py --live` | نفس الاختبارات + محادثة حقيقية مع Gemini |
+| [prove_rag.py](tools/prove_rag.py) | `python tools/prove_rag.py` | إثبات دورة الـ RAG كاملة (معزول) |
+| [prove_rag.py](tools/prove_rag.py) | `python tools/prove_rag.py --live http://localhost:5000` | إثبات حي على السيرفر الشغال وتنظيف تلقائي |
+| [show_db.py](tools/show_db.py) | `python tools/show_db.py` | عرض الأسئلة المسجلة، المعرفة المعتمدة، وعدّاد `hits` |
+| [chat_cli.py](tools/chat_cli.py) | `python tools/chat_cli.py` | محادثة تفاعلية بذاكرة من التيرمينال |
+| [test_api.py](tools/test_api.py) | `python tools/test_api.py http://localhost:5000 "سؤالك"` | اختبار `/health` و`/chat` (يقرأ `APP_API_KEY` تلقائياً) |
+| [test_menu.py](tools/test_menu.py) | `python tools/test_menu.py "بكام الزبادي"` | فحص البحث والدرجات في المنيو |
+| [test_gemini.py](tools/test_gemini.py) | `python tools/test_gemini.py` | اختبار مفتاح Gemini واقتراح أسرع الموديلات الشغالة |
+| [show_website_knowledge.py](tools/show_website_knowledge.py) | `python tools/show_website_knowledge.py` | تحديث وعرض النص المسحوب من الموقع والمتجر |
+
+> **مع Docker:** شغّل أي أداة جوه الكونتينر عبر `docker exec remasland-chatbot python tools/<script>.py`.
+
+---
+
+## هيكل المشروع وربط الملفات
+
+```text
+remasland-chatbot/
+├── run.py · wsgi.py                      نقاط التشغيل (محلي / إنتاج Waitress)
+├── Dockerfile · docker-compose.yml       حاوية الإنتاج وربط المنيو والسجلات
+├── start.bat                             تشغيل سريع بضغطة واحدة على Windows
+├── .env.example · DEPLOY.md              نموذج الإعدادات ودليل النشر للـ IT
+├── menu/menu.xlsx                        المنيو الخارجي لـ Docker (تحديث بدون Rebuild)
+├── chatbot/
+│   ├── __init__.py · config.py           بناء التطبيق، CORS، الحماية، والإعدادات
+│   ├── routes.py                         /  و  /chat  و  /health
+│   ├── dashboard.py · admin.py           لوحة المتابعة + مراجعة الأسئلة + إدارة المعرفة
+│   ├── channels/whatsapp.py              قناة واتساب (Meta Cloud API)
+│   ├── data/                             menu.xlsx · intents.py · messages.py · company_info.py
+│   ├── services/                         reply_engine · menu_search · knowledge_base · kb_rules
+│   │                                     store · suggester · gemini_client · website_knowledge
+│   │                                     conversation · rate_limiter · speech · text_utils
+│   ├── static/                           chatbot.js/css · dashboard.js/css · admin.js
+│   └── templates/                        index.html · dashboard.html · admin_*.html
+├── tools/                                أدوات الفحص والاختبار والإثبات
+└── logs/                                 تتولّد تلقائياً: chatbot.db · website_cache.json
+```
+
+---
+
+## قابلية التطوير والتوسّع
+
+المشروع مبني بمبدأ **فصل المسؤوليات (Separation of Concerns)** — كل قناة، وكل مصدر معرفة، وكل مزوّد ذكاء اصطناعي في ملف مستقل، مما يجعله قابلاً للتطوير المستمر دون كسر الأجزاء الشغالة:
+
+### كيف تضيف ميزة جديدة بسهولة؟
+
+| التطوير المطلوب | المكان وطريقة التوسّع |
 |---|---|
-| رد جاهز جديد أو كلمات مفتاحية | `chatbot/data/intents.py` |
-| رسالة الاعتذار أو التوضيح | `chatbot/data/messages.py` |
-| معلومات الشركة الاحتياطية أو أسلوب Gemini | `chatbot/data/company_info.py` |
-| الأسعار والعروض | استبدل `chatbot/data/menu.xlsx` |
-| ألوان الويدجت | المتغيرات في أول `chatbot/static/chatbot.css` |
-| مدة نسيان المحادثة | `SESSION_TTL` في `services/conversation.py` |
-| حساسية تجميع الأسئلة المتشابهة | `SIMILARITY_LIMIT` في `services/store.py` |
+| **إضافة قناة جديدة** (Telegram، Messenger، Instagram...) | أنشئ Blueprint جديد داخل `chatbot/channels/` ينادي `reply_engine.answer(text, "<channel>:" + sender)` وسجّله في [chatbot/__init__.py](chatbot/__init__.py). |
+| **إضافة ردود جاهزة أو نوايا جديدة** | أضف عنصراً جديداً في [chatbot/data/intents.py](chatbot/data/intents.py) أو اعتمدها مباشرة من الداشبورد بدون كود. |
+| **تطوير محرك الـ RAG إلى البحث الدلالي (Embeddings / Vector DB)** | طوّر دالة `search()` في [knowledge_base.py](chatbot/services/knowledge_base.py) فقط مع الإبقاء على نفس الواجهة (`KbMatch`) بدون تعديل `reply_engine.py`. |
+| **تبديل أو إضافة مزوّد ذكاء اصطناعي آخر** | عدّل [gemini_client.py](chatbot/services/gemini_client.py) فقط (يستخدم صيغة OpenAI-compatible القياسية). |
+| **تفعيل ذاكرة محادثات دائمة بعد إعادة التشغيل** | يوجد أساس جاهز في [conversation_memory.py](chatbot/services/conversation_memory.py) يمكن ربطه بـ [conversation.py](chatbot/services/conversation.py). |
+| **تعديل أسلوب البوت أو رسائله الثابتة** | عدّل [company_info.py](chatbot/data/company_info.py) و[messages.py](chatbot/data/messages.py). |
+
+### خارطة الطريق (Roadmap — التطويرات القادمة)
+
+- [x] **المرحلة 1:** النواة الأساسية (ذاكرة سياقية، منيو وعروض، 12 نية، Gemini مع موديلات احتياطية، تسجيل وتجميع).
+- [x] **المرحلة 2:** لوحة المراجعة والموافقة البشرية + اقتراحات Gemini + إدارة المعرفة.
+- [x] **المرحلة 3:** التعلّم المنضبط بـ RAG (`knowledge_base.py`) + طابور مراجعة ردود Gemini + النسخة الصوتية (`speech`).
+- [x] **المرحلة 4:** طبقات الحماية الإنتاجية (مفتاح API، حد كلي وحد IP لـ Gemini، إخفاء وقفل الداشبورد، تقييد CORS).
+- [ ] **المرحلة 5 (قادم):** ترقية الـ RAG للبحث الدلالي (Embeddings) لفهم المرادفات والصياغات العامية الأوسع.
+- [ ] **المرحلة 6 (قادم):** داشبورد متقدمة (إدارة المنيو من الواجهة، تعدد حسابات المشرفين، تقارير أداء تفصيلية، تقييم الردود 👍/👎، والاستعلام عن أقرب فرع).
 
 ---
 
-## حدود معروفة
+## حلول سريعة لأشهر المشاكل
 
-- **الذاكرة والـ rate limit في الـ RAM:** بيتصفروا لو السيرفر اتعمله restart، ولازم process واحد.
-- **معلومات الموقع:** لما الموقع كان في وضع "قريباً" بيرجع للمعلومات الاحتياطية في `company_info.py`. لو فيه تغيير في الشركة (فروع، أرقام)، حدّث الملف ده.
-- **حصة Gemini المجانية قليلة.** أسئلة الأسعار مابتستهلكش منها، لكن باقي الأسئلة آه.
-- **`tools/top_unanswered.py` و`services/question_logger.py`** قديمين (بيعتمدوا على ملف إكسل لم يعد بيتكتب). المرجع دلوقتي `logs/chatbot.db` والداشبورد.
-- الأسئلة اللي اتسجلت في الإكسل **قبل** المرحلة 2 مش بتظهر في الداشبورد.
-- الداشبورد لمسؤول واحد (باسورد واحد). لو احتجنا أكتر من حساب، ده تطوير لاحق.
+<details>
+<summary><strong>اضغط لعرض الحلول السريعة (404 / 429 / 401 / بورت 5000 / تحديث .env)</strong></summary>
+
+| المشكلة | السبب والحل |
+|---|---|
+| **الداشبورد بيرجع `404`** | إما `DASHBOARD_PASSWORD` فاضي في `.env`، أو فتحت `/dashboard` وأنت مغيّر `DASHBOARD_PATH`، أو عدّلت `.env` ونسيت تعمل `docker compose up -d --force-recreate`. |
+| **الداشبورد بيرجع `429`** | تم إدخال الباسورد خطأ 5 مرات من نفس الـ IP — يُفك القفل تلقائياً بعد 15 دقيقة (أو بإعادة تشغيل السيرفر). |
+| **`/chat` بيرجع `401`** | `APP_API_KEY` متفعل في `.env` والطلب بدون هيدر `X-API-Key` الصحيح (أو ويدجت من دومين غير مضاف في `ALLOWED_ORIGINS`). |
+| **بورت `5000` مشغول عند تشغيل `run.py`** | كونتينر Docker شغّال وماسك البورت — وقّفه الأول بـ `docker compose down`. |
+| **تعديل `.env` لم يُطبّق في Docker** | Docker يقرأ `.env` عند إنشاء الكونتينر — شغّل `docker compose up -d --force-recreate`. |
+
+</details>
 
 ---
 
-## خريطة الطريق
+<div align="center">
 
-1. ✅ **المرحلة 1:** الأساس (ذاكرة، أسلوب رسمي، منيو وعروض، تسجيل وتجميع)
-2. ✅ **المرحلة 2:** المراجعة والموافقة (اقتراح Gemini، اعتماد، إدارة المعرفة)
-3. ⏳ **المرحلة 3:** التعلم بـ RAG: البوت يدور في الإجابات المعتمدة ويرد منها، وقايمة مراجعة لردود Gemini الجيدة
-4. ⏳ **المرحلة 4:** الحماية قبل نزول التطبيق (مفتاح التطبيق، حد كلي لـ Gemini، إخفاء الداشبورد)
-5. 💡 **اختياري:** المنيو في قاعدة بيانات مع شاشة تعديل، تقييم الردود 👍/👎، أكتر من مسؤول، حفظ الذاكرة بعد restart
+**إعداد وتطوير: المهندس معتز الزهيري**  
+*مشروع شات بوت ريماس لاند (ريمو — Remo Chatbot) • قابل للتطوير والتوسّع المستمر*
+
+[↑ العودة للأعلى](#-remasland-chatbot--ريمو-remo)
+
+</div>

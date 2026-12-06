@@ -7,8 +7,8 @@
 #   6) لو معرفش             -> سؤال توضيحي، وبعده الاعتذار. والسؤال بيتسجل ويتجمع مع المتشابه.
 import os
 
-from chatbot.data.messages import (CLARIFY, EMPTY_MESSAGE, FALLBACK, GREETING_AGAIN,
-                                   RATE_LIMITED, TECHNICAL_PROBLEM)
+from chatbot.data.messages import (CLARIFY, EMPTY_MESSAGE, FALLBACK, GLOBAL_RATE_LIMITED,
+                                   GREETING_AGAIN, RATE_LIMITED, TECHNICAL_PROBLEM)
 from chatbot.services import (conversation, gemini_client, keyword_matcher, knowledge_base,
                               menu_search, rate_limiter, store)
 from chatbot.services.text_utils import normalize
@@ -27,14 +27,14 @@ FOLLOW_UP_WORDS = {"ده", "دي", "دا", "دول", "سعره", "سعرها", "
                    "غيره", "غيرها", "نفسه", "نفسها", "كمان", "التاني", "الكبير", "الصغير"}
 
 
-def answer(message: str, user_id: str = "local"):
+def answer(message: str, user_id: str = "local", client_ip: str = ""):
     """بيرجع (الرد، اتجاوب؟). نفس الشكل القديم، فالموقع وواتساب والتطبيق ما اتغيروا."""
     message = message.strip()
     if not normalize(message):
         return EMPTY_MESSAGE, True
 
     session = conversation.get(user_id)
-    reply, answered = _decide(message, user_id, session)
+    reply, answered = _decide(message, user_id, session, client_ip)
     session.add("user", message)     # بنحفظ الرسالة بعد الرد (الـ history بيكون اللي قبلها)
     session.add("bot", reply)
     return reply, answered
@@ -58,7 +58,7 @@ def _lookup_with_context(message, session):
     return own
 
 
-def _decide(message, user_id, session):
+def _decide(message, user_id, session, client_ip=""):
     first_message = session.is_new
 
     menu = _lookup_with_context(message, session)
@@ -100,8 +100,9 @@ def _decide(message, user_id, session):
     # 5) Gemini: ومعاه المنيو والإجابات المعتمدة القريبة
     if not gemini_client.is_enabled():
         return _unanswered(menu, kb, message, "no_api_key", user_id, session)
-    if not rate_limiter.allow(user_id):
-        return _unanswered(menu, kb, message, "rate_limit", user_id, session)
+    limit_status = rate_limiter.check(user_id, client_ip)
+    if limit_status != "ok":
+        return _unanswered(menu, kb, message, limit_status, user_id, session)
 
     context = menu_search.context_for(menu)
     kb_context = knowledge_base.context_for(kb)
@@ -127,7 +128,9 @@ def _unanswered(menu, kb, message, reason, user_id, session):
     if kb and kb[0].score >= knowledge_base.FALLBACK_LIMIT:
         store.kb_hit(kb[0].entry["id"])
         return kb[0].entry["answer"], True
-    # العميل وصل لحد الاستخدام: مش نقص معرفة، فمنسجلهوش
+    # العميل أو السيرفر وصل لحد الاستخدام: مش نقص معرفة، فمنسجلهوش عشان الهجوم مايملاش القاعدة
+    if reason == "global_rate_limit":
+        return GLOBAL_RATE_LIMITED, True
     if reason == "rate_limit":
         return RATE_LIMITED, True
 
@@ -142,5 +145,5 @@ def _unanswered(menu, kb, message, reason, user_id, session):
     return FALLBACK, False
 
 
-def get_reply(message: str, ip: str = "local") -> str:
-    return answer(message, ip)[0]
+def get_reply(message: str, ip: str = "local", client_ip: str = "") -> str:
+    return answer(message, ip, client_ip)[0]
