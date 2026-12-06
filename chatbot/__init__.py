@@ -5,10 +5,11 @@ from flask_cors import CORS
 
 from chatbot import config
 from chatbot.admin import bp as admin_bp
+from chatbot.channels.flutter import bp as flutter_bp
 from chatbot.config import WA_APP_SECRET, WHATSAPP_ENABLED
 from chatbot.dashboard import bp as dashboard_bp
 from chatbot.routes import bp
-from chatbot.services import website_knowledge
+from chatbot.services import supabase_client, website_knowledge
 
 
 def get_dashboard_path() -> str:
@@ -25,12 +26,19 @@ def create_app():
         if allowed_raw is not None
         else config.ALLOWED_ORIGINS
     )
-    CORS(app, resources={r"/chat": {"origins": allowed_origins}})
+    CORS(app, resources={
+        r"/chat": {"origins": allowed_origins},
+        r"/api/flutter/.*": {"origins": allowed_origins},
+    })
 
     dashboard_path = get_dashboard_path()
     app.register_blueprint(bp)
+    app.register_blueprint(flutter_bp)
     app.register_blueprint(dashboard_bp, url_prefix=dashboard_path)
     app.register_blueprint(admin_bp, url_prefix=dashboard_path)
+
+    if supabase_client.is_enabled():
+        print("[supabase] متفعل: المنيو وذاكرة المحادثات شغالين على Supabase Postgres")
 
     if not os.getenv("APP_API_KEY", "").strip():
         print("[تحذير] APP_API_KEY فاضي: نقطة /chat مفتوحة بدون مفتاح تطبيق. ضيفه في .env قبل النشر.")

@@ -2,10 +2,15 @@
 #   python tools/self_check.py          فحص كامل (Gemini محاكى، مفيش استهلاك حصة)
 #   python tools/self_check.py --live   كمان يجرب محادثة حقيقية مع Gemini (محتاج المفتاح)
 # مابيلمسش قاعدة بياناتك ولا ملف الأسئلة: بيستخدم ملف مؤقت.
+import os
 import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+
+# self_check معزول تماماً: لا يلمس Supabase الحقيقي ولا قاعدة بياناتك
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from chatbot.data import messages
@@ -310,6 +315,142 @@ check("بعد 5 محاولات باسورد غلط: الـ IP بيتقفل بـ 
 dashboard.reset_auth_limits()
 os.environ["APP_API_KEY"] = ""
 os.environ["DASHBOARD_PATH"] = "/dashboard"
+
+# ---------------- قناة Flutter و Supabase (Postgres Memory & Menu) ----------------
+print("\n--- قناة Flutter و Supabase ---")
+from chatbot.services import conversation, menu_search, supabase_client
+
+os.environ["APP_API_KEY"] = "flutter-secret"
+with patch.object(website_knowledge, "start_background_refresh"):
+    fl_client = create_app().test_client()
+
+check("Flutter API بدون مفتاح: مرفوض بـ 401",
+      fl_client.post("/api/flutter/chat", json={"message": "ازاي اطلب", "user_id": "u1"}).status_code == 401)
+fl_headers = {"X-API-Key": "flutter-secret"}
+fl_res = fl_client.post("/api/flutter/chat", json={"message": "بكام الزبادي اليوناني", "user_id": "fl-user-1"}, headers=fl_headers)
+fl_json = fl_res.get_json()
+check("Flutter /api/flutter/chat بيرجع reply و speech و session_id و source",
+      fl_res.status_code == 200 and {"reply", "speech", "session_id", "source"} <= set(fl_json) and "36" in fl_json["reply"],
+      str(fl_json))
+fl_hist = fl_client.get("/api/flutter/history?user_id=fl-user-1", headers=fl_headers).get_json()
+check("Flutter /api/flutter/history بيرجع سجل المحادثة",
+      len(fl_hist.get("messages", [])) >= 2 and fl_hist["messages"][0]["role"] == "user", str(fl_hist))
+fl_reset = fl_client.post("/api/flutter/session/reset", json={"user_id": "fl-user-1"}, headers=fl_headers).get_json()
+check("Flutter /api/flutter/session/reset بيعمل session_id جديد",
+      fl_reset.get("status") == "ok" and fl_reset.get("session_id") != fl_json["session_id"], str(fl_reset))
+
+# اختبار Supabase للمنيو + استرجاع الجلسة من Postgres بعد restart (محاكاة بدون اتصال خارجي)
+fake_sb_menu = [{
+    "sku": "SB-1", "group_name": "زبادي", "section": "زبادي فواكه", "unit": "سعر العبوة",
+    "name": "زبادي بالفراولة سوبر", "details": "طبيعي", "price": 42, "old_price": 42, "available": True,
+}]
+saved_msgs = []
+saved_sessions = {}
+
+def _fake_upsert_session(session_id, user_id, channel, last_items, unclear_count, is_active=True):
+    saved_sessions[user_id] = {
+        "session_id": session_id, "user_id": user_id, "channel": channel,
+        "last_items": last_items, "unclear_count": unclear_count, "is_active": is_active,
+    }
+    return True
+
+def _fake_insert_msg(session_id, user_id, channel, role, message, source=""):
+    saved_msgs.append({"session_id": session_id, "user_id": user_id, "role": role, "message": message, "source": source})
+    return True
+
+menu_search.invalidate_cache()
+conversation.clear_memory()
+with patch.object(supabase_client, "is_enabled", return_value=True), \
+        patch.object(supabase_client, "fetch_menu_items", return_value=fake_sb_menu), \
+        patch.object(supabase_client, "upsert_session", side_effect=_fake_upsert_session), \
+        patch.object(supabase_client, "insert_message", side_effect=_fake_insert_msg), \
+        patch.object(supabase_client, "get_active_session", side_effect=lambda u, s="": saved_sessions.get(u)), \
+        patch.object(supabase_client, "fetch_messages", side_effect=lambda u, session_id="", limit=30: [m for m in saved_msgs if m["user_id"] == u][-limit:]):
+    r_sb1 = fl_client.post("/api/flutter/chat", json={"message": "بكام الزبادي بالفراولة سوبر", "user_id": "sb-u1"}, headers=fl_headers).get_json()
+    check("Supabase Menu: البوت جاب الصنف الجديد من Supabase (42 جنيه)", "42" in r_sb1["reply"], r_sb1["reply"])
+    # محاكاة Restart كامل للـ RAM
+    conversation.clear_memory()
+    r_sb2 = fl_client.post("/api/flutter/chat", json={"message": "وبكام ده", "user_id": "sb-u1"}, headers=fl_headers).get_json()
+    check("Postgres Chat Memory: بعد restart السيرفر لسه فاكر آخر صنف (\"وبكام ده\")",
+          "42" in r_sb2["reply"] and r_sb2["session_id"] == r_sb1["session_id"], str(r_sb2))
+    check("المحادثات اتخزنت في جدول chat_messages في Postgres", len(saved_msgs) >= 4, str(len(saved_msgs)))
+
+menu_search.invalidate_cache()
+conversation.clear_memory()
+os.environ["APP_API_KEY"] = ""
+
+# ---------------- فهم الصوت (Voice) والصور (Image) والرد النصي ----------------
+print("\n--- فهم الصوت والصور (Multimodal) ---")
+import io
+from chatbot.channels import whatsapp as wa_channel
+from chatbot.services import media_understanding
+
+os.environ["APP_API_KEY"] = "flutter-secret"
+with patch.object(gemini_client, "is_enabled", return_value=True), \
+        patch.object(rate_limiter, "check", return_value="ok"), \
+        patch.object(gemini_client, "generate_multimodal", return_value=("بكام الزبادي اليوناني", "ok")):
+    r_voice = fl_client.post(
+        "/api/flutter/chat",
+        data={"user_id": "mm-u1", "audio": (io.BytesIO(b"OggS-fake-audio"), "voice.ogg")},
+        headers=fl_headers,
+        content_type="multipart/form-data",
+    ).get_json()
+    check("Flutter Voice: فرّغ الصوت وجاب السعر من المنيو ورد كـ text",
+          "36" in r_voice["reply"] and r_voice.get("transcript") == "بكام الزبادي اليوناني", str(r_voice))
+
+    r_img = fl_client.post(
+        "/api/flutter/chat",
+        data={"user_id": "mm-u2", "message": "سعره كام", "image": (io.BytesIO(b"\xff\xd8\xff-fake-jpg"), "item.jpg")},
+        headers=fl_headers,
+        content_type="multipart/form-data",
+    ).get_json()
+    check("Flutter Image: فهم الصورة + التعليق وجاب السعر من المنيو ورد كـ text",
+          "36" in r_img["reply"] and r_img.get("understood") == "بكام الزبادي اليوناني", str(r_img))
+
+    # ملف أكبر من 5MB أو نوع غير مدعوم
+    r_big = fl_client.post(
+        "/api/flutter/chat",
+        data={"user_id": "mm-u3", "image": (io.BytesIO(b"x" * (media_understanding.MAX_MEDIA_BYTES + 10)), "huge.jpg")},
+        headers=fl_headers,
+        content_type="multipart/form-data",
+    ).get_json()
+    check("رفض الملف الأكبر من 5 ميجابايت برسالة نصية مناسبة", r_big["reply"] == messages.MEDIA_TOO_LARGE, str(r_big))
+
+    r_bad_mime = fl_client.post(
+        "/api/flutter/chat",
+        data={"user_id": "mm-u4", "image": (io.BytesIO(b"%PDF-1.4"), "doc.pdf")},
+        headers=fl_headers,
+        content_type="multipart/form-data",
+    ).get_json()
+    check("رفض نوع ملف غير مدعوم برسالة نصية مناسبة", r_bad_mime["reply"] == messages.MEDIA_UNSUPPORTED, str(r_bad_mime))
+
+    # واتساب صوت + صورة -> رد نصي عبر send_text
+    wa_sent = []
+    with patch.object(wa_channel, "download_media", return_value=(b"fake-bytes", "audio/ogg; codecs=opus")), \
+            patch.object(wa_channel, "send_text", side_effect=lambda to, body: wa_sent.append((to, body))):
+        wa_channel.handle_message({"id": "wa-mm-1", "from": "201099999999", "type": "audio", "audio": {"id": "m1"}})
+    check("واتساب Voice: فهم الصوت وبعت الرد النصي بالسعر",
+          bool(wa_sent) and "36" in wa_sent[-1][1], str(wa_sent))
+
+    wa_sent.clear()
+    with patch.object(wa_channel, "download_media", return_value=(b"\xff\xd8\xff", "image/jpeg")), \
+            patch.object(wa_channel, "send_text", side_effect=lambda to, body: wa_sent.append((to, body))):
+        wa_channel.handle_message({"id": "wa-mm-2", "from": "201099999999", "type": "image", "image": {"id": "m2", "caption": "بكام"}})
+    check("واتساب Image: فهم الصورة وبعت الرد النصي بالسعر",
+          bool(wa_sent) and "36" in wa_sent[-1][1], str(wa_sent))
+
+os.environ["APP_API_KEY"] = ""
+
+# ---------------- صفحة المنيو وحالة السيرفر في الداشبورد ----------------
+st_res = client.get("/dashboard/status", headers=auth)
+st_json = st_res.get_json() or {}
+check("صفحة /status للمسؤول بترجع حالة السيرفر والمنيو",
+      st_res.status_code == 200 and "menu" in st_json and "supabase_enabled" in st_json, str(st_json))
+menu_page = client.get("/dashboard/menu", headers=auth)
+check("صفحة /menu بتعرض مصدر المنيو وزرار التحديث الفوري",
+      menu_page.status_code == 200 and "تحديث المنيو دلوقتي" in menu_page.get_data(as_text=True))
+ref_res = post("/dashboard/menu/refresh")
+check("زرار تحديث المنيو الفوري (/menu/refresh) شغال مع CSRF", ref_res.status_code == 303, str(ref_res.status_code))
 
 passed = sum(results)
 print(f"\nالنتيجة: {passed} من {len(results)} نجحوا")

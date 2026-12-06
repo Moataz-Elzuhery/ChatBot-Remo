@@ -3,7 +3,7 @@
 #   python tools/prove_rag.py
 #       تجربة آمنة ومعزولة: قاعدة بيانات مؤقتة وGemini محاكى. مابتلمسش بياناتك.
 #
-#   python tools/prove_rag.py --live http://localhost:5000
+#   python tools/prove_rag.py --live http://localhost:5001
 #       على السيرفر الشغال وقاعدتك الحقيقية (شغّل السيرفر الأول، ومن نفس فولدر المشروع).
 #       بيسجل بيانات تجربة بكلمة مميزة وبينضفها في الآخر.
 import os

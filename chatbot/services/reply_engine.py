@@ -27,17 +27,22 @@ FOLLOW_UP_WORDS = {"ده", "دي", "دا", "دول", "سعره", "سعرها", "
                    "غيره", "غيرها", "نفسه", "نفسها", "كمان", "التاني", "الكبير", "الصغير"}
 
 
+def answer_detailed(message: str, user_id: str = "local", client_ip: str = "", session_id: str = "") -> dict:
+    """بيرجع dict كامل: reply, answered, session_id, source — مناسب لـ Flutter وباقي القنوات."""
+    message = message.strip()
+    session = conversation.get(user_id, session_id=session_id)
+    if not normalize(message):
+        return {"reply": EMPTY_MESSAGE, "answered": True, "session_id": session.session_id, "source": "empty"}
+
+    reply, answered, source = _decide(message, user_id, session, client_ip)
+    conversation.persist_turn(session, user_id, message, reply, source)
+    return {"reply": reply, "answered": answered, "session_id": session.session_id, "source": source}
+
+
 def answer(message: str, user_id: str = "local", client_ip: str = ""):
     """بيرجع (الرد، اتجاوب؟). نفس الشكل القديم، فالموقع وواتساب والتطبيق ما اتغيروا."""
-    message = message.strip()
-    if not normalize(message):
-        return EMPTY_MESSAGE, True
-
-    session = conversation.get(user_id)
-    reply, answered = _decide(message, user_id, session, client_ip)
-    session.add("user", message)     # بنحفظ الرسالة بعد الرد (الـ history بيكون اللي قبلها)
-    session.add("bot", reply)
-    return reply, answered
+    res = answer_detailed(message, user_id=user_id, client_ip=client_ip)
+    return res["reply"], res["answered"]
 
 
 def _lookup_with_context(message, session):
@@ -70,7 +75,7 @@ def _decide(message, user_id, session, client_ip=""):
     # 1) سعر صنف محدد: المنيو هو المرجع الوحيد للأسعار (حتى لو فيه إجابة معتمدة قريبة)
     if menu.is_menu_question and menu.price_intent and not generic_offers:
         _trace("menu-price", user_id, message)
-        return menu_search.format_answer(menu), True
+        return menu_search.format_answer(menu), True, "menu-price"
 
     # 2) إجابة معتمدة من المسؤول (RAG): لو التشابه قوي بنرد بيها زي ما هي
     kb = knowledge_base.search(message)
@@ -78,14 +83,14 @@ def _decide(message, user_id, session, client_ip=""):
         store.kb_hit(kb[0].entry["id"])
         session.unclear = 0
         _trace(f"kb ({kb[0].score})", user_id, message)
-        return kb[0].entry["answer"], True
+        return kb[0].entry["answer"], True, "kb"
 
     # 3) العروض بشكل عام: من المنيو (العرض المحدد بيكمل على مسار السعر)
     if generic_offers:
         offers = menu_search.offers_answer()
         if offers:
             _trace("offers", user_id, message)
-            return offers, True
+            return offers, True, "offers"
 
     # 4) الكلمات المفتاحية (بنتخطاها لو السؤال عن صنف معين، أو لو فيه إجابة معتمدة قريبة: Gemini يستخدمها)
     kb_related = bool(kb) and kb[0].score >= knowledge_base.CONTEXT_LIMIT
@@ -95,7 +100,7 @@ def _decide(message, user_id, session, client_ip=""):
             if name == "greeting" and not first_message:
                 reply = GREETING_AGAIN    # الترحيب في أول المحادثة بس
             _trace(f"intent:{name}", user_id, message)
-            return reply, True
+            return reply, True, f"intent:{name}"
 
     # 5) Gemini: ومعاه المنيو والإجابات المعتمدة القريبة
     if not gemini_client.is_enabled():
@@ -114,7 +119,7 @@ def _decide(message, user_id, session, client_ip=""):
         # بنسجل الرد للمراجعة بس: مبيبقاش معرفة إلا لو المسؤول اعتمده
         store.record_gemini_answer(message, reply, user_id)
         _trace(f"gemini (history={len(session.history())})", user_id, message)
-        return reply, True
+        return reply, True, "gemini"
     return _unanswered(menu, kb, message, reason, user_id, session)
 
 
@@ -123,26 +128,26 @@ def _unanswered(menu, kb, message, reason, user_id, session):
 
     # Gemini مش متاح بس الإجابة في المنيو
     if menu.is_menu_question:
-        return menu_search.format_answer(menu), True
+        return menu_search.format_answer(menu), True, "menu-fallback"
     # Gemini مش متاح بس عندنا إجابة معتمدة قريبة
     if kb and kb[0].score >= knowledge_base.FALLBACK_LIMIT:
         store.kb_hit(kb[0].entry["id"])
-        return kb[0].entry["answer"], True
+        return kb[0].entry["answer"], True, "kb-fallback"
     # العميل أو السيرفر وصل لحد الاستخدام: مش نقص معرفة، فمنسجلهوش عشان الهجوم مايملاش القاعدة
     if reason == "global_rate_limit":
-        return GLOBAL_RATE_LIMITED, True
+        return GLOBAL_RATE_LIMITED, True, "global_rate_limit"
     if reason == "rate_limit":
-        return RATE_LIMITED, True
+        return RATE_LIMITED, True, "rate_limit"
 
     store.record_question(message, reason, user_id)   # بيتسجل في SQLite ويتجمع مع المتشابه
 
     if reason in ("error", "no_api_key"):
-        return TECHNICAL_PROBLEM, False   # مشكلة تقنية، مش عدم فهم
+        return TECHNICAL_PROBLEM, False, f"error:{reason}"   # مشكلة تقنية، مش عدم فهم
 
     session.unclear += 1
     if session.unclear == 1:
-        return CLARIFY, True      # أول مرة: نستوضح بدل ما نعتذر
-    return FALLBACK, False
+        return CLARIFY, True, "clarify"      # أول مرة: نستوضح بدل ما نعتذر
+    return FALLBACK, False, "fallback"
 
 
 def get_reply(message: str, ip: str = "local", client_ip: str = "") -> str:

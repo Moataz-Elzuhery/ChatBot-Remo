@@ -14,8 +14,8 @@
 3. أنشئ ملف `.env` على السيرفر (من `.env.example`) وحط فيه GEMINI_API_KEY وباقي الإعدادات.
    مفيش حاجة خاصة بواتساب مطلوبة. لا ينسخ الملف من جهاز تاني بالإيميل.
 4. شغّل:
-   waitress-serve --listen=0.0.0.0:5000 --threads=16 wsgi:app
-5. اختبر من جهاز تاني:  python tools/test_api.py http://SERVER:5000
+   waitress-serve --listen=0.0.0.0:5001 --threads=16 wsgi:app
+5. اختبر من جهاز تاني:  python tools/test_api.py http://SERVER:5001
 
 مهم: شغّله كـ process واحد (مش عدة workers)، لأن حد الاستخدام والكاش بيتحفظوا في الذاكرة.
 
@@ -29,7 +29,7 @@
 
     [Service]
     WorkingDirectory=/opt/remasland-chatbot
-    ExecStart=/opt/remasland-chatbot/.venv/bin/waitress-serve --listen=127.0.0.1:5000 wsgi:app
+    ExecStart=/opt/remasland-chatbot/.venv/bin/waitress-serve --listen=127.0.0.1:5001 wsgi:app
     Restart=always
 
     [Install]
@@ -55,7 +55,7 @@
 1. انسخ فولدر المشروع على السيرفر، وأنشئ `.env` (من `.env.example`).
 2. حط ملف المنيو برا الصورة:   mkdir menu && cp chatbot/data/menu.xlsx menu/
 3. شغّل:   docker compose up -d --build
-4. اختبر:  python tools/test_api.py http://localhost:5000   (أو افتح /health)
+4. اختبر:  python tools/test_api.py http://localhost:5001   (أو افتح /health)
 - اللوج:        docker compose logs -f chatbot
 - تحديث الكود:  docker compose up -d --build
 - تحديث الأسعار: استبدل menu/menu.xlsx (من غير rebuild ولا restart)
@@ -70,7 +70,7 @@
        mkdir menu
        copy chatbot\data\menu.xlsx menu\menu.xlsx
        docker compose up -d --build
-3. اختبر:  http://localhost:5000/health   أو   python tools/test_api.py http://localhost:5000
+3. اختبر:  http://localhost:5001/health   أو   python tools/test_api.py http://localhost:5001
 4. إيقاف:  docker compose down
 - ملحوظة: Docker Desktop مش مدعوم رسمياً على Windows Server، وممكن يحتاج اشتراك للشركات الكبيرة.
   على السيرفر نفسه الأبسط تشغيل waitress كـ Service (الجزء الأول من الملف ده)، وDocker للأجهزة التانية.

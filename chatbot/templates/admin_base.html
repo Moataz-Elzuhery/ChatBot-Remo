@@ -14,6 +14,7 @@
     <a href="{{ url_for('dashboard.dashboard') }}">الإحصائيات</a>
     <a href="{{ url_for('admin.questions') }}" {% if active == 'questions' %}aria-current="page"{% endif %}>مراجعة الأسئلة</a>
     <a href="{{ url_for('admin.knowledge') }}" {% if active == 'knowledge' %}aria-current="page"{% endif %}>المعرفة المعتمدة</a>
+    <a href="{{ url_for('admin.menu') }}" {% if active == 'menu' %}aria-current="page"{% endif %}>المنيو</a>
   </nav>
 
   {% if msg %}<p class="banner" role="status">{{ msg }}</p>{% endif %}

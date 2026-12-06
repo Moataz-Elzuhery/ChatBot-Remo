@@ -1,3 +1,4 @@
+import base64
 import time
 
 import requests
@@ -105,3 +106,64 @@ def ask(message: str, menu_context: str = "", history=None, first_message: bool 
     if not text or "[UNSURE]" in text:
         return None, "unsure"
     return text, "ok"
+
+
+def generate_multimodal(prompt: str, data: bytes, mime_type: str):
+    """بتبعت صورة أو صوت لـ Gemini (واجهة generateContent الأصلية) وترجع (النص، الحالة)."""
+    global _working_model
+    if not is_enabled():
+        return None, "no_api_key"
+
+    b64 = base64.b64encode(data).decode("ascii")
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": prompt},
+                {"inlineData": {"mimeType": mime_type, "data": b64}},
+            ]
+        }],
+        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 400},
+    }
+
+    models = ([_working_model] if _working_model else []) + [m for m in GEMINI_MODELS if m != _working_model]
+    now = time.monotonic()
+    models = [m for m in models if _rest_until.get(m, 0) <= now] or models
+    deadline = time.monotonic() + GEMINI_TIMEOUT * 2
+
+    for model in models:
+        if time.monotonic() > deadline:
+            break
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            res = requests.post(
+                url,
+                headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                json=payload,
+                timeout=max(GEMINI_TIMEOUT, 15),
+            )
+        except requests.RequestException as e:
+            print("Gemini media error:", model, e)
+            _rest(model, REST_SECONDS)
+            continue
+
+        if res.status_code in RETRY_STATUS:
+            _rest(model, REST_QUOTA_SECONDS if res.status_code == 429 else REST_SECONDS)
+            continue
+        if res.status_code in (400, 404) and "model" in res.text.lower():
+            continue
+        if not res.ok:
+            print("Gemini media error:", model, res.status_code, res.text[:250])
+            return None, "error"
+
+        try:
+            parts = res.json()["candidates"][0]["content"]["parts"]
+            text = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+        except (KeyError, IndexError, ValueError, TypeError) as e:
+            print("Gemini media: رد غير متوقع:", e)
+            continue
+
+        _working_model = model
+        _rest_until.pop(model, None)
+        return text, "ok"
+
+    return None, "error"

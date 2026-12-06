@@ -29,3 +29,35 @@ def send_text(to: str, body: str) -> bool:
     except Exception as e:
         print("WhatsApp send error:", e)
         return False
+
+
+def download_media(media_id: str, max_bytes: int = 5 * 1024 * 1024):
+    """بيحمّل ملف صوت أو صورة من Meta Cloud API. بيرجع (البايتس أو None، mime_type)."""
+    if not (WA_ACCESS_TOKEN and media_id):
+        return None, ""
+    headers = {"Authorization": f"Bearer {WA_ACCESS_TOKEN}"}
+    try:
+        meta = requests.get(f"https://graph.facebook.com/{WA_API_VERSION}/{media_id}", headers=headers, timeout=10)
+        if not meta.ok:
+            print("WhatsApp media meta error:", meta.status_code, meta.text[:200])
+            return None, ""
+        info = meta.json()
+        media_url = info.get("url", "")
+        mime_type = info.get("mime_type", "")
+        if not media_url:
+            return None, ""
+        res = requests.get(media_url, headers=headers, timeout=15, stream=True)
+        if not res.ok:
+            print("WhatsApp media download error:", res.status_code)
+            return None, ""
+        chunks, total = [], 0
+        for chunk in res.iter_content(chunk_size=65536):
+            total += len(chunk)
+            if total > max_bytes + 1:
+                chunks.append(chunk)
+                break
+            chunks.append(chunk)
+        return b"".join(chunks), mime_type
+    except Exception as e:
+        print("WhatsApp media download error:", e)
+        return None, ""

@@ -26,6 +26,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Chatbot is running. Check: http://localhost:5000/health
+echo Chatbot is running. Check: http://localhost:5001/health
 echo To stop it:  docker compose down
 pause

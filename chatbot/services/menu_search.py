@@ -1,13 +1,19 @@
 # بحث في منيو ريماس لاند (ملف الإكسل) علشان البوت يجاوب على الأصناف والأسعار من بيانات حقيقية.
 # الفكرة (RAG): نجيب الأصناف المرتبطة بسؤال العميل الأول (retrieval)، وبعدين نرد منها.
 import difflib
+import hashlib
 import math
 import os
+import threading
+import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
 
+from chatbot import config
+from chatbot.services import supabase_client
 from chatbot.services.text_utils import normalize
 
 # مكان ملف المنيو. لو عدلت الأسعار استبدل الملف بس، والبوت هيقراه تاني لوحده (من غير restart)
@@ -69,7 +75,28 @@ class MenuResult:
 # ------------------------------------------------------------------
 # 1) تحميل الملف وبناء الفهرس
 # ------------------------------------------------------------------
-_cache = {"mtime": None, "items": [], "index": [], "vocab": [], "idf": {}, "overview": ""}
+_cache = {
+    "source": None, "mtime": None, "loaded_at": 0.0, "refreshed_wall": 0.0,
+    "digest": None, "error": "", "refreshing": False,
+    "items": [], "index": [], "vocab": [], "idf": {}, "overview": "",
+}
+_bg_lock = threading.Lock()
+
+
+def invalidate_cache():
+    _cache.update(
+        source=None, mtime=None, loaded_at=0.0, refreshed_wall=0.0,
+        digest=None, error="", refreshing=False,
+        items=[], index=[], vocab=[], idf={}, overview="",
+    )
+
+
+def _digest(items):
+    raw = "|".join(
+        f"{i.sku}~{i.group}~{i.section}~{i.unit}~{i.name}~{i.details}~{i.price}~{i.old_price}~{i.available}"
+        for i in items
+    )
+    return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
 
 def tokenize(text):
@@ -111,16 +138,36 @@ def _build_overview(items):
     return "\n".join(lines)
 
 
-def _load():
-    """بيقرا الإكسل لو اتغير بس، وإلا بيرجع النسخة المحفوظة."""
-    try:
-        mtime = MENU_FILE.stat().st_mtime
-    except OSError:
-        print("[menu] ملف المنيو مش موجود:", MENU_FILE)
-        return []
-    if mtime == _cache["mtime"]:
+def _index_items(items, source, mtime=None):
+    sig = _digest(items)
+    if sig == _cache["digest"] and _cache["source"] == source and _cache["items"]:
+        _cache.update(mtime=mtime, loaded_at=time.monotonic(), refreshed_wall=time.time(), error="")
         return _cache["items"]
 
+    # الفهرس: كلمات كل صنف مقسمة حسب مكانها
+    index, doc_freq = [], {}
+    for item in items:
+        fields = {
+            "name": set(tokenize(item.name)),
+            "section": set(tokenize(item.section + " " + item.group)),
+            "details": set(tokenize(item.details)),
+        }
+        index.append(fields)
+        for word in set().union(*fields.values()):
+            doc_freq[word] = doc_freq.get(word, 0) + 1
+
+    # idf: الكلمة النادرة (زي كافيار) أهم من الكلمة الشائعة (زي طبيعي)
+    idf = {w: math.log(1 + len(items) / df) for w, df in doc_freq.items()}
+    _cache.update(
+        source=source, mtime=mtime, loaded_at=time.monotonic(), refreshed_wall=time.time(),
+        digest=sig, error="", items=items, index=index, vocab=list(idf), idf=idf,
+        overview=_build_overview(items),
+    )
+    return items
+
+
+def load_excel_items():
+    """بيقرا الأصناف من ملف menu.xlsx (بيستخدمه البحث المحلي وسكربت الرفع لـ Supabase)."""
     try:
         sheet = load_workbook(MENU_FILE, read_only=True, data_only=True)[SHEET_NAME]
     except Exception as e:
@@ -144,25 +191,111 @@ def _load():
         if key not in seen:
             seen.add(key)
             items.append(item)
-
-    # الفهرس: كلمات كل صنف مقسمة حسب مكانها
-    index, doc_freq = [], {}
-    for item in items:
-        fields = {
-            "name": set(tokenize(item.name)),
-            "section": set(tokenize(item.section + " " + item.group)),
-            "details": set(tokenize(item.details)),
-        }
-        index.append(fields)
-        for word in set().union(*fields.values()):
-            doc_freq[word] = doc_freq.get(word, 0) + 1
-
-    # idf: الكلمة النادرة (زي كافيار) أهم من الكلمة الشائعة (زي طبيعي)
-    idf = {w: math.log(1 + len(items) / df) for w, df in doc_freq.items()}
-    _cache.update(mtime=mtime, items=items, index=index, vocab=list(idf), idf=idf,
-                  overview=_build_overview(items))
-    print(f"[menu] اتحمل {len(items)} صنف من {MENU_FILE.name}")
     return items
+
+
+def _load_from_supabase():
+    rows = supabase_client.fetch_menu_items()
+    if not rows:
+        return None
+    items, seen = [], set()
+    for r in rows:
+        name = _clean(r.get("name"))
+        price = _to_number(r.get("price"))
+        if not name or price is None:
+            continue
+        item = MenuItem(
+            sku=_clean(r.get("sku")), group=_clean(r.get("group_name")), section=_clean(r.get("section")),
+            unit=_clean(r.get("unit")), name=name, details=_clean(r.get("details")), price=price,
+            old_price=_to_number(r.get("old_price")) or price, available=bool(r.get("available", True)),
+        )
+        key = (normalize(item.name), item.price)
+        if key not in seen:
+            seen.add(key)
+            items.append(item)
+    return items or None
+
+
+def _refresh_supabase_sync():
+    sb_items = _load_from_supabase()
+    if sb_items:
+        print(f"[menu] اتحمل {len(sb_items)} صنف من Supabase")
+        _index_items(sb_items, source="supabase")
+        return True
+    _cache["error"] = "جدول menu_items فاضي أو تعذّر الاتصال بـ Supabase"
+    return False
+
+
+def _refresh_supabase_bg():
+    with _bg_lock:
+        if _cache["refreshing"]:
+            return
+        _cache["refreshing"] = True
+
+    def _work():
+        try:
+            _refresh_supabase_sync()
+        finally:
+            _cache["refreshing"] = False
+
+    threading.Thread(target=_work, daemon=True).start()
+
+
+def _load():
+    """لو Supabase متفعل بيجيب المنيو منه (بكاش + تحديث في الخلفية)، وإلا بيقرا من menu.xlsx لو اتغير."""
+    if supabase_client.is_enabled():
+        if _cache["source"] == "supabase" and _cache["items"]:
+            if (time.monotonic() - _cache["loaded_at"]) >= config.SUPABASE_MENU_CACHE_SECONDS:
+                _refresh_supabase_bg()   # بنرد بالنسخة الحالية والتحديث في الخلفية عشان العميل مايستناش
+            return _cache["items"]
+        if _refresh_supabase_sync():
+            return _cache["items"]
+        # لو Supabase فاضي أو فيه مشكلة مؤقتة: بنكمل من menu.xlsx عشان البوت مايقفش
+
+    try:
+        mtime = MENU_FILE.stat().st_mtime
+    except OSError:
+        print("[menu] ملف المنيو مش موجود:", MENU_FILE)
+        return _cache["items"]
+    if _cache["source"] == "excel" and mtime == _cache["mtime"]:
+        return _cache["items"]
+
+    items = load_excel_items()
+    if not items:
+        return _cache["items"]
+    print(f"[menu] اتحمل {len(items)} صنف من {MENU_FILE.name}")
+    return _index_items(items, source="excel", mtime=mtime)
+
+
+def refresh_now():
+    """تحديث فوري للمنيو (زرار في الداشبورد). بترجع (نجح؟، رسالة)."""
+    if supabase_client.is_enabled():
+        if _refresh_supabase_sync():
+            return True, f"اتحدث المنيو من Supabase ({len(_cache['items'])} صنف)."
+        return False, f"مقدرتش أحدث من Supabase: {_cache['error']}"
+    _cache["mtime"] = None
+    items = _load()
+    return True, f"اتحمل المنيو من ملف الإكسل ({len(items)} صنف)."
+
+
+def menu_info():
+    """معلومات عن مصدر المنيو الحالي (للداشبورد وصفحة الحالة). مفيش أسرار هنا."""
+    if not _cache["items"]:
+        _load()
+    if supabase_client.is_enabled() and _cache["source"] == "supabase":
+        label = "supabase (menu_items)"
+    elif supabase_client.is_enabled():
+        label = "xlsx (احتياطي: Supabase مش متاح)"
+    else:
+        label = "xlsx (محلي)"
+    ts = _cache["refreshed_wall"] or (_cache["mtime"] or 0)
+    return {
+        "source": label,
+        "count": len(_cache["items"]),
+        "refreshed_at": datetime.fromtimestamp(ts).isoformat(timespec="seconds") if ts else "",
+        "error": _cache["error"],
+        "refresh_minutes": max(1, round(config.SUPABASE_MENU_CACHE_SECONDS / 60)),
+    }
 
 
 # ------------------------------------------------------------------

@@ -1,0 +1,30 @@
+{% extends "admin_base.html" %}
+{% set active = "menu" %}
+{% block title %}المنيو{% endblock %}
+{% block content %}
+<h1>المنيو</h1>
+
+<section>
+  <h2>مصدر المنيو الحالي</h2>
+  <ul class="reasons-list">
+    <li><strong>المصدر:</strong> {{ info.source }}</li>
+    <li><strong>عدد الأصناف:</strong> {{ info.count }}</li>
+    <li><strong>آخر تحديث:</strong> {{ info.refreshed_at.replace('T', ' ') if info.refreshed_at else 'لسه' }}</li>
+    {% if info.error %}<li><strong>آخر خطأ من Supabase:</strong> {{ info.error }}</li>{% endif %}
+  </ul>
+  <form method="post" action="{{ url_for('admin.menu_refresh') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="primary">تحديث المنيو دلوقتي</button>
+    <span class="small-note">بيتحدث تلقائياً في الخلفية كل {{ info.refresh_minutes }} دقايق.</span>
+  </form>
+</section>
+
+<section>
+  <h2>إزاي تضيف أو تعدل صنف؟</h2>
+  <ol>
+    <li><strong>من Supabase:</strong> Table Editor ← جدول <code>menu_items</code> ← Insert row أو عدّل السعر (لتعطيل صنف غيّر <code>available</code> إلى <code>false</code>). بعدها اضغط «تحديث المنيو دلوقتي» أو استنى التحديث التلقائي.</li>
+    <li><strong>من ملف الإكسل:</strong> عدّل <code>menu.xlsx</code> وشغّل <code>python tools/sync_menu_to_supabase.py</code> (بيحدّث الموجود ويضيف الجديد).</li>
+  </ol>
+  <p class="small-note">الأسعار في البوت بتيجي من هنا بس.</p>
+</section>
+{% endblock %}

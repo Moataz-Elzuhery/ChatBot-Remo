@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from chatbot import config  # noqa: F401 - loads .env
 
 if len(sys.argv) < 2:
-    sys.exit('الاستخدام: python tools/test_api.py http://SERVER:5000 "سؤالك"')
+    sys.exit('الاستخدام: python tools/test_api.py http://SERVER:5001 "سؤالك"')
 
 base = sys.argv[1].rstrip("/")
 question = " ".join(sys.argv[2:]) or "بكام الزبادي اليوناني"

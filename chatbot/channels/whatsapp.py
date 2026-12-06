@@ -7,8 +7,9 @@ from flask import Blueprint, request
 
 from chatbot.config import MAX_MESSAGE_LENGTH, WA_APP_SECRET, WA_VERIFY_TOKEN
 from chatbot.data.messages import WA_HANDOFF, WA_UNSUPPORTED
+from chatbot.services import media_understanding
 from chatbot.services.reply_engine import answer
-from chatbot.services.whatsapp_client import send_text
+from chatbot.services.whatsapp_client import download_media, send_text
 
 BluePrint = Blueprint("whatsapp", __name__)
 
@@ -65,13 +66,35 @@ def handle_message(msg: dict):
     if not sender:
         return
 
-    # photo and voice 
-    if msg.get("type") != "text":
+    msg_type = msg.get("type")
+    uid = "wa:" + sender
+
+    if msg_type == "text":
+        text = msg.get("text", {}).get("body", "")[:MAX_MESSAGE_LENGTH]
+    elif msg_type == "audio":
+        audio_obj = msg.get("audio") or {}
+        raw, mime = download_media(audio_obj.get("id", ""), media_understanding.MAX_MEDIA_BYTES)
+        text, status = media_understanding.transcribe_audio(
+            raw or b"", mime or audio_obj.get("mime_type", "audio/ogg"), user_id=uid,
+        )
+        if status != "ok":
+            send_text(sender, media_understanding.error_message(status, is_audio=True))
+            return
+    elif msg_type == "image":
+        img_obj = msg.get("image") or {}
+        raw, mime = download_media(img_obj.get("id", ""), media_understanding.MAX_MEDIA_BYTES)
+        text, status = media_understanding.understand_image(
+            raw or b"", mime or img_obj.get("mime_type", "image/jpeg"),
+            caption=img_obj.get("caption", ""), user_id=uid,
+        )
+        if status != "ok":
+            send_text(sender, media_understanding.error_message(status, is_audio=False))
+            return
+    else:
         send_text(sender, WA_UNSUPPORTED)
         return
 
-    text = msg.get("text", {}).get("body", "")[:MAX_MESSAGE_LENGTH]
-    reply, answered = answer(text, "wa:" + sender)
+    reply, answered = answer(text, uid)
 
     if not answered:
         # attention 

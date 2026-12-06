@@ -18,11 +18,11 @@ RUN useradd --create-home appuser \
     && chown -R appuser /app
 USER appuser
 
-EXPOSE 5000
+EXPOSE 5001
 
 # Docker يفحص السيرفر كل 30 ثانية ويعيد تشغيله لو وقع
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=4)" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=4)" || exit 1
 
 # process واحد (حد الاستخدام والكاش في الذاكرة) و16 thread علشان طلبات Gemini البطيئة مايعطلوش بعض
-CMD ["waitress-serve", "--listen=0.0.0.0:5000", "--threads=16", "wsgi:app"]
+CMD ["waitress-serve", "--listen=0.0.0.0:5001", "--threads=16", "wsgi:app"]

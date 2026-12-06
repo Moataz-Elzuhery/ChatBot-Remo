@@ -4,10 +4,11 @@ import hashlib
 import hmac
 import os
 
-from flask import Blueprint, abort, redirect, render_template, request, url_for
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
 
+from chatbot.config import GEMINI_API_KEY, LOG_UNANSWERED, WHATSAPP_ENABLED
 from chatbot.dashboard import CHANNELS, check_password
-from chatbot.services import store, suggester
+from chatbot.services import menu_search, store, suggester, supabase_client
 from chatbot.services.kb_rules import PRICE_ERROR, contains_price
 
 bp = Blueprint("admin", __name__)
@@ -175,3 +176,34 @@ def kb_toggle(kid):
 def kb_delete(kid):
     store.delete_kb(kid)
     return _back_to_knowledge("اتمسحت الإجابة.")
+
+
+# ------------------------------------------------------------------
+# حالة السيرفر (للمسؤول بس): بتقولك السيرفر بيخزن فين وبإعدادات إيه
+# ------------------------------------------------------------------
+@bp.route("/status")
+def status():
+    return jsonify({
+        "db_path": str(store.DB_FILE),
+        "kb_entries": len(store.list_kb()),
+        "log_unanswered": LOG_UNANSWERED,
+        "gemini_key_set": bool(GEMINI_API_KEY),
+        "whatsapp_enabled": WHATSAPP_ENABLED,
+        "supabase_enabled": supabase_client.is_enabled(),
+        "pid": os.getpid(),
+        "menu": menu_search.menu_info(),
+    })
+
+
+# ------------------------------------------------------------------
+# المنيو: مصدره، وتحديث فوري
+# ------------------------------------------------------------------
+@bp.route("/menu")
+def menu():
+    return render_template("admin_menu.html", info=menu_search.menu_info())
+
+
+@bp.route("/menu/refresh", methods=["POST"])
+def menu_refresh():
+    ok, message = menu_search.refresh_now()
+    return redirect(url_for("admin.menu", msg=message), code=303)

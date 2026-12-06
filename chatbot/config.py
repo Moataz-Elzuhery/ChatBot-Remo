@@ -57,3 +57,9 @@ WA_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
 WA_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
 WA_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")
 WA_API_VERSION = os.getenv("WHATSAPP_API_VERSION", "v23.0")
+
+# ---------- Supabase (اختياري: منيو + ذاكرة محادثات دائمة + History لـ Flutter) ----------
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+SUPABASE_TIMEOUT = float(os.getenv("SUPABASE_TIMEOUT", "6"))
+SUPABASE_MENU_CACHE_SECONDS = int(os.getenv("SUPABASE_MENU_CACHE_SECONDS", "300"))

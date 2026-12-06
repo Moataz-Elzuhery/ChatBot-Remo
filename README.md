@@ -130,7 +130,7 @@ copy .env.example .env
 
 ### الطريقة ب: التشغيل المحلي بـ Python (للتطوير والتجربة السريعة)
 
-**المتطلب:** **Python 3.10+** (ولو Docker شغّال، وقّفه الأول بـ `docker compose down` عشان بورت `5000` يفضى).
+**المتطلب:** **Python 3.10+** (ولو Docker شغّال، وقّفه الأول بـ `docker compose down` عشان بورت `5001` يفضى).
 
 ```powershell
 python -m venv .venv
@@ -149,7 +149,7 @@ python run.py
 على سيرفر الشركة (Windows Server أو Linux)، استخدم [wsgi.py](wsgi.py) مع Waitress بدل `run.py`:
 
 ```powershell
-waitress-serve --listen=0.0.0.0:5000 --threads=16 wsgi:app
+waitress-serve --listen=0.0.0.0:5001 --threads=16 wsgi:app
 ```
 
 > [!WARNING]
@@ -164,15 +164,15 @@ waitress-serve --listen=0.0.0.0:5000 --threads=16 wsgi:app
 
 | الصفحة | الرابط | ملاحظات الفتح |
 |---|---|---|
-| **تجربة الشات (الويدجت)** | `http://localhost:5000/` | اضغط على أيقونة الشات 💬 أسفل اليسار وابدأ المحادثة |
-| **فحص سلامة السيرفر** | `http://localhost:5000/health` | لازم يرجّع `{"status":"ok"}` |
-| **لوحة المتابعة الرئيسية** | `http://localhost:5000/dashboard` *(أو `DASHBOARD_PATH`)* | **اليوزر:** أي اسم (مثل `admin`) • **الباسورد:** `DASHBOARD_PASSWORD` |
-| **مراجعة الأسئلة (RAG)** | `http://localhost:5000/<DASHBOARD_PATH>/questions` | مراجعة الأسئلة غير المجابة وردود Gemini واعتمادها |
-| **المعرفة المعتمدة** | `http://localhost:5000/<DASHBOARD_PATH>/knowledge` | إدارة الإجابات المعتمدة ومتابعة عدّاد `hits` |
+| **تجربة الشات (الويدجت)** | `http://localhost:5001/` | اضغط على أيقونة الشات 💬 أسفل اليسار وابدأ المحادثة |
+| **فحص سلامة السيرفر** | `http://localhost:5001/health` | لازم يرجّع `{"status":"ok"}` |
+| **لوحة المتابعة الرئيسية** | `http://localhost:5001/dashboard` *(أو `DASHBOARD_PATH`)* | **اليوزر:** أي اسم (مثل `admin`) • **الباسورد:** `DASHBOARD_PASSWORD` |
+| **مراجعة الأسئلة (RAG)** | `http://localhost:5001/<DASHBOARD_PATH>/questions` | مراجعة الأسئلة غير المجابة وردود Gemini واعتمادها |
+| **المعرفة المعتمدة** | `http://localhost:5001/<DASHBOARD_PATH>/knowledge` | إدارة الإجابات المعتمدة ومتابعة عدّاد `hits` |
 
 ولاختبار السيرفر من التيرمينال مباشرة:
 ```powershell
-python tools/test_api.py http://localhost:5000 "بكام الزبادي اليوناني"
+python tools/test_api.py http://localhost:5001 "بكام الزبادي اليوناني"
 ```
 
 ---
@@ -224,7 +224,21 @@ python tools/test_api.py http://localhost:5000 "بكام الزبادي اليو
 - يشتغل بدون مفتاح سري عند إرسال `channel: "web"` بشرط يكون الطلب من نفس السيرفر أو دومين مسجّل في `ALLOWED_ORIGINS`.
 - لتخصيص الألوان والهوية: عدّل متغيرات `:root` في أول [chatbot.css](chatbot/static/chatbot.css).
 
-### 3) قناة واتساب (Meta Cloud API)
+### 3) قناة تطبيق Flutter وربط Supabase (Postgres Chat Memory & History)
+قناة مخصصة في [flutter.py](chatbot/channels/flutter.py) تستخدم نفس المحرك الموحّد (`reply_engine.py`) ومحمية بـ `X-API-Key`:
+
+| النقطة | الطريقة | الوظيفة |
+|---|---|---|
+| `/api/flutter/chat` | `POST` | يستقبل نص (JSON) أو **صوت (`audio`) أو صورة (`image`)** (`multipart/form-data` أو `base64`) ويرد **دائماً كنص** (`{reply, session_id, source, transcript?}`) ويحفظ المحادثة في Supabase |
+| `/api/flutter/history?user_id=...&limit=30` | `GET` | يجلب تاريخ محادثات العميل من Supabase لعرضه في شاشة الشات |
+| `/api/flutter/session/reset` | `POST` | يبدأ جلسة جديدة للعميل مع الاحتفاظ بالمحادثات القديمة في الـ History |
+
+**لتفعيل Supabase (المنيو + الذاكرة الدائمة):**
+1. شغّل [supabase_schema.sql](supabase_schema.sql) مرة واحدة في **SQL Editor** داخل مشروعك على Supabase (ينشئ `menu_items`، `chat_sessions`، و`chat_messages`).
+2. أضف `SUPABASE_URL` و`SUPABASE_SERVICE_ROLE_KEY` في `.env`.
+3. ارفع المنيو الحالي لـ Supabase بأمر واحد: `python tools/sync_menu_to_supabase.py` (ولو Supabase مش متفعل، البوت بيكمل تلقائياً من `menu.xlsx` والذاكرة المحلية).
+
+### 4) قناة واتساب (Meta Cloud API)
 الكود جاهز في [whatsapp.py](chatbot/channels/whatsapp.py) و[whatsapp_client.py](chatbot/services/whatsapp_client.py):
 - فعّلها من `.env` عبر `WHATSAPP_ENABLED=true` ومعاها: `WHATSAPP_ACCESS_TOKEN`، `WHATSAPP_PHONE_NUMBER_ID`، `WHATSAPP_VERIFY_TOKEN`، و`WHATSAPP_APP_SECRET`.
 - في Meta for Developers اربط Webhook Callback URL بـ `https://الدومين/webhook`.
@@ -284,10 +298,10 @@ python tools/test_api.py http://localhost:5000 "بكام الزبادي اليو
 | [self_check.py](tools/self_check.py) | `python tools/self_check.py` | 61 اختباراً شاملاً (ذاكرة، منيو، RAG، حماية، صوت) بدون استهلاك حصة |
 | [self_check.py](tools/self_check.py) | `python tools/self_check.py --live` | نفس الاختبارات + محادثة حقيقية مع Gemini |
 | [prove_rag.py](tools/prove_rag.py) | `python tools/prove_rag.py` | إثبات دورة الـ RAG كاملة (معزول) |
-| [prove_rag.py](tools/prove_rag.py) | `python tools/prove_rag.py --live http://localhost:5000` | إثبات حي على السيرفر الشغال وتنظيف تلقائي |
+| [prove_rag.py](tools/prove_rag.py) | `python tools/prove_rag.py --live http://localhost:5001` | إثبات حي على السيرفر الشغال وتنظيف تلقائي |
 | [show_db.py](tools/show_db.py) | `python tools/show_db.py` | عرض الأسئلة المسجلة، المعرفة المعتمدة، وعدّاد `hits` |
 | [chat_cli.py](tools/chat_cli.py) | `python tools/chat_cli.py` | محادثة تفاعلية بذاكرة من التيرمينال |
-| [test_api.py](tools/test_api.py) | `python tools/test_api.py http://localhost:5000 "سؤالك"` | اختبار `/health` و`/chat` (يقرأ `APP_API_KEY` تلقائياً) |
+| [test_api.py](tools/test_api.py) | `python tools/test_api.py http://localhost:5001 "سؤالك"` | اختبار `/health` و`/chat` (يقرأ `APP_API_KEY` تلقائياً) |
 | [test_menu.py](tools/test_menu.py) | `python tools/test_menu.py "بكام الزبادي"` | فحص البحث والدرجات في المنيو |
 | [test_gemini.py](tools/test_gemini.py) | `python tools/test_gemini.py` | اختبار مفتاح Gemini واقتراح أسرع الموديلات الشغالة |
 | [show_website_knowledge.py](tools/show_website_knowledge.py) | `python tools/show_website_knowledge.py` | تحديث وعرض النص المسحوب من الموقع والمتجر |
@@ -351,14 +365,14 @@ remasland-chatbot/
 ## حلول سريعة لأشهر المشاكل
 
 <details>
-<summary><strong>اضغط لعرض الحلول السريعة (404 / 429 / 401 / بورت 5000 / تحديث .env)</strong></summary>
+<summary><strong>اضغط لعرض الحلول السريعة (404 / 429 / 401 / بورت 5001 / تحديث .env)</strong></summary>
 
 | المشكلة | السبب والحل |
 |---|---|
 | **الداشبورد بيرجع `404`** | إما `DASHBOARD_PASSWORD` فاضي في `.env`، أو فتحت `/dashboard` وأنت مغيّر `DASHBOARD_PATH`، أو عدّلت `.env` ونسيت تعمل `docker compose up -d --force-recreate`. |
 | **الداشبورد بيرجع `429`** | تم إدخال الباسورد خطأ 5 مرات من نفس الـ IP — يُفك القفل تلقائياً بعد 15 دقيقة (أو بإعادة تشغيل السيرفر). |
 | **`/chat` بيرجع `401`** | `APP_API_KEY` متفعل في `.env` والطلب بدون هيدر `X-API-Key` الصحيح (أو ويدجت من دومين غير مضاف في `ALLOWED_ORIGINS`). |
-| **بورت `5000` مشغول عند تشغيل `run.py`** | كونتينر Docker شغّال وماسك البورت — وقّفه الأول بـ `docker compose down`. |
+| **بورت `5001` مشغول عند تشغيل `run.py`** | كونتينر Docker شغّال وماسك البورت — وقّفه الأول بـ `docker compose down`. |
 | **تعديل `.env` لم يُطبّق في Docker** | Docker يقرأ `.env` عند إنشاء الكونتينر — شغّل `docker compose up -d --force-recreate`. |
 
 </details>
