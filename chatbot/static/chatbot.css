@@ -127,6 +127,19 @@
   cursor: pointer;
 }
 .rb-form button:disabled { opacity: .5; cursor: default; }
+#rb-mic {
+  width: 44px;
+  background: #eef2f8;
+  color: var(--rb-input-text);
+  border-inline-start: 1px solid #dce4ef;
+  font-size: 16px;
+}
+#rb-mic.recording {
+  background: #d64545;
+  color: #ffffff;
+  animation: rb-pulse 1s infinite;
+}
+@keyframes rb-pulse { 50% { opacity: .65; } }
 
 /* ---------- التركيز بالكيبورد ---------- */
 #rb-launcher:focus-visible,

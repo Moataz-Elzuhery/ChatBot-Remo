@@ -440,6 +440,15 @@ with patch.object(gemini_client, "is_enabled", return_value=True), \
     check("واتساب Image: فهم الصورة وبعت الرد النصي بالسعر",
           bool(wa_sent) and "36" in wa_sent[-1][1], str(wa_sent))
 
+    r_web_voice = client.post(
+        "/chat",
+        data={"user_id": "web-mic-1", "channel": "web", "audio": (io.BytesIO(b"webm-fake-audio"), "voice.webm")},
+        headers={"Origin": "https://remaslandeg.com"},
+        content_type="multipart/form-data",
+    ).get_json()
+    check("Web Widget Voice (/chat): فرّغ الصوت وجاب السعر من المنيو ورد كـ text",
+          "36" in r_web_voice["reply"] and r_web_voice.get("transcript") == "بكام الزبادي اليوناني", str(r_web_voice))
+
 os.environ["APP_API_KEY"] = ""
 
 # ---------------- صفحة المنيو وحالة السيرفر في الداشبورد ----------------
