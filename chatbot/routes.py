@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from chatbot import config
 from chatbot.config import MAX_MESSAGE_LENGTH
-from chatbot.services.reply_engine import get_reply
+from chatbot.services import reply_engine, store, supabase_client
 from chatbot.services.speech import to_speech
 
 bp = Blueprint("main", __name__)
@@ -79,9 +79,26 @@ def chat():
         return jsonify({"error": "unauthorized"}), 401
     client_ip = get_client_ip()
     message = str(data.get("message", ""))[:MAX_MESSAGE_LENGTH]
-    reply = get_reply(message, who_is_asking(data, client_ip), client_ip=client_ip)
-    # reply = النص المكتوب. speech = نسخة مناسبة للقراءة بصوت عالي (لو العميل بيستخدم TTS)
-    return jsonify({"reply": reply, "speech": to_speech(reply)})
+    res = reply_engine.answer_detailed(message, who_is_asking(data, client_ip), client_ip=client_ip)
+    # reply = النص المكتوب. speech = نسخة مناسبة للقراءة بصوت عالي. message_id = للتقييم
+    return jsonify({"reply": res["reply"], "speech": to_speech(res["reply"]), "message_id": res["message_id"]})
+
+
+@bp.route("/chat/feedback", methods=["POST"])
+def chat_feedback():
+    data = request.get_json(silent=True) or {}
+    if not _chat_authorized(data):
+        return jsonify({"error": "unauthorized"}), 401
+    msg_id = str(data.get("message_id", "")).strip()[:64]
+    rating = data.get("rating")
+    if not msg_id or rating not in (1, -1, "1", "-1"):
+        return jsonify({"error": "message_id and rating (1 or -1) are required"}), 400
+    comment = str(data.get("comment", ""))[:500]
+    res = store.record_feedback(msg_id, int(rating), comment=comment)
+    if res is None:
+        return jsonify({"error": "message_id not found"}), 404
+    supabase_client.update_message_feedback(msg_id, int(rating), comment=comment)
+    return jsonify({"status": "ok", "auto_learned": res["auto_learned"]})
 
 
 @bp.route("/health")

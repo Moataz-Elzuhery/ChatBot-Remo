@@ -28,6 +28,7 @@ def create_app():
     )
     CORS(app, resources={
         r"/chat": {"origins": allowed_origins},
+        r"/chat/.*": {"origins": allowed_origins},
         r"/api/flutter/.*": {"origins": allowed_origins},
     })
 

@@ -234,7 +234,8 @@ phones = to_speech("كلم الخط الساخن 15446 أو 0122560550 أو rema
 check("الصوت: الأرقام رقم رقم، والموقع والإيميل بيتقروا صح", "1 5 4 4 6" in phones and "موقع ريماس لاند" in phones and "@" not in phones, phones)
 long_speech = to_speech(". ".join(["جملة رقم %d فيها كلام كتير" % i for i in range(60)]))
 check("الصوت: الرد الطويل بيتقص ويقول إن التفاصيل مكتوبة", len(long_speech) < 520 and "مكتوبة" in long_speech, str(len(long_speech)))
-check("/chat بيرجع reply و speech", set(client.post("/chat", json={"message": "ازاي اطلب", "user_id": "voice:2"}).get_json()) == {"reply", "speech"})
+check("/chat بيرجع reply و speech و message_id",
+      {"reply", "speech", "message_id"} <= set(client.post("/chat", json={"message": "ازاي اطلب", "user_id": "voice:2"}).get_json()))
 
 # ---------------- الحماية وحدود الاستخدام ----------------
 print("\n--- الحماية وحدود الاستخدام ---")
@@ -354,8 +355,8 @@ def _fake_upsert_session(session_id, user_id, channel, last_items, unclear_count
     }
     return True
 
-def _fake_insert_msg(session_id, user_id, channel, role, message, source=""):
-    saved_msgs.append({"session_id": session_id, "user_id": user_id, "role": role, "message": message, "source": source})
+def _fake_insert_msg(session_id, user_id, channel, role, message, source="", message_id=""):
+    saved_msgs.append({"session_id": session_id, "user_id": user_id, "role": role, "message": message, "source": source, "message_id": message_id})
     return True
 
 menu_search.invalidate_cache()
@@ -451,6 +452,45 @@ check("صفحة /menu بتعرض مصدر المنيو وزرار التحديث
       menu_page.status_code == 200 and "تحديث المنيو دلوقتي" in menu_page.get_data(as_text=True))
 ref_res = post("/dashboard/menu/refresh")
 check("زرار تحديث المنيو الفوري (/menu/refresh) شغال مع CSRF", ref_res.status_code == 303, str(ref_res.status_code))
+
+# ---------------- التعلّم من ردود فعل العملاء وتحسين الردود ----------------
+print("\n--- التعلّم من ردود فعل العملاء (Feedback Learning) ---")
+with patch.object(gemini_client, "ask", return_value=("إجابة عامة مفيدة عن طرق الحفظ الآمنة.", "ok")), \
+        patch.object(gemini_client, "is_enabled", return_value=True), \
+        patch.object(rate_limiter, "check", return_value="ok"), \
+        patch.object(config, "AUTO_LEARN_MIN_LIKES", 2):
+    # 1) تقييم صريح (👍) يرفع إجابة Gemini تلقائياً للـ RAG بعد وصولها للحد المطلوب
+    r_fb1 = fl_client.post("/api/flutter/chat", json={"message": "هل العبوات قابلة لإعادة التدوير؟", "user_id": "fb-u1"}).get_json()
+    r_fb2 = fl_client.post("/api/flutter/chat", json={"message": "هل العبوات قابلة لإعادة التدوير؟", "user_id": "fb-u2"}).get_json()
+    fb1 = fl_client.post("/api/flutter/feedback", json={"message_id": r_fb1["message_id"], "rating": 1}).get_json()
+    fb2 = fl_client.post("/api/flutter/feedback", json={"message_id": r_fb2["message_id"], "rating": 1}).get_json()
+    check("التعلّم التلقائي من ردود فعل العملاء: اعتمد رد Gemini في الـ RAG بعد تقييمين 👍",
+          fb1["status"] == "ok" and fb2["auto_learned"] is True, str((fb1, fb2, r_fb1.get("source"))))
+
+# 2) تقييم ضمني تلقائي من كلام العميل (شكراً = +1 / مش فاهم = -1)
+r_imp1 = fl_client.post("/api/flutter/chat", json={"message": "مواعيدكم امتى؟", "user_id": "fb-imp-1"}).get_json()
+fl_client.post("/api/flutter/chat", json={"message": "شكرا تسلم جدا", "user_id": "fb-imp-1"})
+check("التقييم الضمني التلقائي: سجل +1 للرد السابق لما العميل قال شكراً",
+      store.get_last_exchange("app:fb-imp-1")["rating"] == 0)  # آخر تبادل هو رد "شكرا"، اللي قبله اتقيّم
+with store.connect() as _db:
+    rated_row = _db.execute("SELECT rating FROM message_log WHERE id = ?", (r_imp1["message_id"],)).fetchone()
+check("التقييم الضمني اتحفظ في message_log للرد الأول (+1)", rated_row and rated_row["rating"] == 1, str(dict(rated_row) if rated_row else None))
+
+# 3) اختيار أنسب رد: لما يكون فيه إجابتين لنفس السؤال، البوت يختار الأعلى تقييماً
+bad_id = store.add_kb("سياسة التوصيل والمناطق", "التوصيل فين", "رد قديم غير واضح عن التوصيل.")
+good_id = store.add_kb("سياسة التوصيل والمناطق", "التوصيل فين", "رد محسن ومفصل: نوصل لكل القاهرة والجيزة.")
+with store.connect() as _db:
+    _db.execute("UPDATE kb_entries SET dislikes = 2 WHERE id = ?", (bad_id,))
+    _db.execute("UPDATE kb_entries SET likes = 3 WHERE id = ?", (good_id,))
+    _db.commit()
+best_reply = answer("التوصيل فين", "fb-rank-1")[0]
+check("اختيار أنسب رد: البوت اختار الإجابة الأعلى تقييماً من العملاء", "القاهرة والجيزة" in best_reply, best_reply)
+
+# 4) التقييم السلبي يعلّم على المجموعة إنها تحتاج تحسين
+r_neg = client.post("/chat", json={"message": "هل العبوات قابلة لإعادة التدوير؟", "user_id": "fb-neg", "channel": "web"}).get_json()
+client.post("/chat/feedback", json={"message_id": r_neg["message_id"], "rating": -1, "comment": "الرد مختصر أوي", "channel": "web"})
+kb_now = [e for e in store.list_kb() if "التدوير" in e["question"]]
+check("التقييم السلبي على /chat/feedback اتسجل في الإجابة المعتمدة", bool(kb_now) and kb_now[0]["dislikes"] >= 1, str(kb_now))
 
 passed = sum(results)
 print(f"\nالنتيجة: {passed} من {len(results)} نجحوا")

@@ -48,6 +48,8 @@ SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "Info@remaslandeg.com")
 MAX_MESSAGE_LENGTH = 500
 LOG_UNANSWERED = os.getenv("LOG_UNANSWERED", "true").lower() == "true"
 UNANSWERED_LOG = BASE_DIR / "logs" / "unanswered.csv"
+# عدد التقييمات الإيجابية (بدون أي تقييم سلبي ولا أسعار) لاعتماد رد Gemini تلقائياً في الـ RAG (0 = يدوي فقط)
+AUTO_LEARN_MIN_LIKES = int(os.getenv("AUTO_LEARN_MIN_LIKES", "3"))
 
 # ---------- واتساب ----------
 WHATSAPP_ENABLED = os.getenv("WHATSAPP_ENABLED", "true").lower() == "true"

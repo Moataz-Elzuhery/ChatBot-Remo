@@ -86,7 +86,7 @@ def get(user_id: str, session_id: str = "") -> Session:
     return session
 
 
-def persist_turn(session: Session, user_id: str, user_text: str, bot_text: str, source: str = ""):
+def persist_turn(session: Session, user_id: str, user_text: str, bot_text: str, source: str = "", message_id: str = ""):
     """بتحفظ الرسالة والرد في الـ RAM + في Supabase Postgres لو متفعل."""
     session.add("user", user_text)
     session.add("bot", bot_text)
@@ -104,7 +104,9 @@ def persist_turn(session: Session, user_id: str, user_text: str, bot_text: str, 
         is_active=True,
     )
     supabase_client.insert_message(session.session_id, user_id, session.channel, "user", user_text, source="user")
-    supabase_client.insert_message(session.session_id, user_id, session.channel, "bot", bot_text, source=source)
+    supabase_client.insert_message(
+        session.session_id, user_id, session.channel, "bot", bot_text, source=source, message_id=message_id,
+    )
 
 
 def reset(user_id: str) -> Session:

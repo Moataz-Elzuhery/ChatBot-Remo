@@ -6,11 +6,12 @@
 #   5) Gemini               -> من معلومات الموقع + المنيو + الإجابات المعتمدة القريبة + سياق المحادثة
 #   6) لو معرفش             -> سؤال توضيحي، وبعده الاعتذار. والسؤال بيتسجل ويتجمع مع المتشابه.
 import os
+import uuid
 
 from chatbot.data.messages import (CLARIFY, EMPTY_MESSAGE, FALLBACK, GLOBAL_RATE_LIMITED,
                                    GREETING_AGAIN, RATE_LIMITED, TECHNICAL_PROBLEM)
-from chatbot.services import (conversation, gemini_client, keyword_matcher, knowledge_base,
-                              menu_search, rate_limiter, store)
+from chatbot.services import (conversation, feedback_detector, gemini_client, keyword_matcher,
+                              knowledge_base, menu_search, rate_limiter, store, supabase_client)
 from chatbot.services.text_utils import normalize
 
 # للمراجعة: شغّل CHAT_DEBUG=1 وهتشوف في التيرمينال مين رد على كل رسالة (المنيو / معرفة / نية جاهزة / Gemini ...)
@@ -27,16 +28,43 @@ FOLLOW_UP_WORDS = {"ده", "دي", "دا", "دول", "سعره", "سعرها", "
                    "غيره", "غيرها", "نفسه", "نفسها", "كمان", "التاني", "الكبير", "الصغير"}
 
 
+def _apply_implicit_feedback(user_id: str, message: str):
+    """لو العميل رد بكلام بيدل على رضاه أو عدم رضاه عن آخر رد، بنسجل التقييم تلقائياً."""
+    signal = feedback_detector.detect_reaction(message)
+    if not signal:
+        return
+    last_ex = store.get_last_exchange(user_id)
+    if not last_ex or int(last_ex.get("rating") or 0) != 0:
+        return
+    comment = message if signal < 0 else ""
+    store.record_feedback(last_ex["id"], signal, comment=comment)
+    supabase_client.update_message_feedback(last_ex["id"], signal, comment=comment)
+    _trace(f"implicit-feedback:{signal:+d}", user_id, message)
+
+
 def answer_detailed(message: str, user_id: str = "local", client_ip: str = "", session_id: str = "") -> dict:
-    """بيرجع dict كامل: reply, answered, session_id, source — مناسب لـ Flutter وباقي القنوات."""
+    """بيرجع dict كامل: reply, answered, session_id, source, message_id."""
     message = message.strip()
     session = conversation.get(user_id, session_id=session_id)
     if not normalize(message):
-        return {"reply": EMPTY_MESSAGE, "answered": True, "session_id": session.session_id, "source": "empty"}
+        return {
+            "reply": EMPTY_MESSAGE, "answered": True, "session_id": session.session_id,
+            "source": "empty", "message_id": "",
+        }
 
-    reply, answered, source = _decide(message, user_id, session, client_ip)
-    conversation.persist_turn(session, user_id, message, reply, source)
-    return {"reply": reply, "answered": answered, "session_id": session.session_id, "source": source}
+    _apply_implicit_feedback(user_id, message)
+    meta = {"kb_id": None, "cluster_id": None}
+    reply, answered, source = _decide(message, user_id, session, client_ip, meta)
+    msg_id = uuid.uuid4().hex[:16]
+    conversation.persist_turn(session, user_id, message, reply, source, message_id=msg_id)
+    store.log_exchange(
+        msg_id, session.session_id, user_id, message, reply, source,
+        kb_id=meta["kb_id"], cluster_id=meta["cluster_id"],
+    )
+    return {
+        "reply": reply, "answered": answered, "session_id": session.session_id,
+        "source": source, "message_id": msg_id,
+    }
 
 
 def answer(message: str, user_id: str = "local", client_ip: str = ""):
@@ -63,7 +91,8 @@ def _lookup_with_context(message, session):
     return own
 
 
-def _decide(message, user_id, session, client_ip=""):
+def _decide(message, user_id, session, client_ip="", meta=None):
+    meta = meta if meta is not None else {}
     first_message = session.is_new
 
     menu = _lookup_with_context(message, session)
@@ -81,6 +110,8 @@ def _decide(message, user_id, session, client_ip=""):
     kb = knowledge_base.search(message)
     if kb and kb[0].score >= knowledge_base.DIRECT_LIMIT:
         store.kb_hit(kb[0].entry["id"])
+        meta["kb_id"] = kb[0].entry["id"]
+        meta["cluster_id"] = kb[0].entry.get("cluster_id")
         session.unclear = 0
         _trace(f"kb ({kb[0].score})", user_id, message)
         return kb[0].entry["answer"], True, "kb"
@@ -104,10 +135,10 @@ def _decide(message, user_id, session, client_ip=""):
 
     # 5) Gemini: ومعاه المنيو والإجابات المعتمدة القريبة
     if not gemini_client.is_enabled():
-        return _unanswered(menu, kb, message, "no_api_key", user_id, session)
+        return _unanswered(menu, kb, message, "no_api_key", user_id, session, meta)
     limit_status = rate_limiter.check(user_id, client_ip)
     if limit_status != "ok":
-        return _unanswered(menu, kb, message, limit_status, user_id, session)
+        return _unanswered(menu, kb, message, limit_status, user_id, session, meta)
 
     context = menu_search.context_for(menu)
     kb_context = knowledge_base.context_for(kb)
@@ -116,14 +147,15 @@ def _decide(message, user_id, session, client_ip=""):
     reply, reason = gemini_client.ask(message, context, session.history(), first_message)
     if reply:
         session.unclear = 0
-        # بنسجل الرد للمراجعة بس: مبيبقاش معرفة إلا لو المسؤول اعتمده
-        store.record_gemini_answer(message, reply, user_id)
+        # بنسجل الرد للمراجعة بس: مبيبقاش معرفة إلا لو المسؤول اعتمده (أو لو خد تقييمات إيجابية كافية)
+        meta["cluster_id"] = store.record_gemini_answer(message, reply, user_id)
         _trace(f"gemini (history={len(session.history())})", user_id, message)
         return reply, True, "gemini"
-    return _unanswered(menu, kb, message, reason, user_id, session)
+    return _unanswered(menu, kb, message, reason, user_id, session, meta)
 
 
-def _unanswered(menu, kb, message, reason, user_id, session):
+def _unanswered(menu, kb, message, reason, user_id, session, meta=None):
+    meta = meta if meta is not None else {}
     _trace(f"unanswered:{reason}", user_id, message)
 
     # Gemini مش متاح بس الإجابة في المنيو
@@ -132,6 +164,8 @@ def _unanswered(menu, kb, message, reason, user_id, session):
     # Gemini مش متاح بس عندنا إجابة معتمدة قريبة
     if kb and kb[0].score >= knowledge_base.FALLBACK_LIMIT:
         store.kb_hit(kb[0].entry["id"])
+        meta["kb_id"] = kb[0].entry["id"]
+        meta["cluster_id"] = kb[0].entry.get("cluster_id")
         return kb[0].entry["answer"], True, "kb-fallback"
     # العميل أو السيرفر وصل لحد الاستخدام: مش نقص معرفة، فمنسجلهوش عشان الهجوم مايملاش القاعدة
     if reason == "global_rate_limit":
@@ -139,7 +173,7 @@ def _unanswered(menu, kb, message, reason, user_id, session):
     if reason == "rate_limit":
         return RATE_LIMITED, True, "rate_limit"
 
-    store.record_question(message, reason, user_id)   # بيتسجل في SQLite ويتجمع مع المتشابه
+    meta["cluster_id"] = store.record_question(message, reason, user_id)   # بيتسجل في SQLite ويتجمع مع المتشابه
 
     if reason in ("error", "no_api_key"):
         return TECHNICAL_PROBLEM, False, f"error:{reason}"   # مشكلة تقنية، مش عدم فهم

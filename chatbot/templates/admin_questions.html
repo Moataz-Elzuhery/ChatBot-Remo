@@ -25,11 +25,16 @@
   {% if clusters %}
   <div class="table-scroll">
     <table>
-      <thead><tr><th>عدد المرات</th><th>السؤال</th>{% if kind == 'gemini' %}<th>رد Gemini</th>{% endif %}<th>آخر مرة</th><th></th></tr></thead>
+      <thead><tr><th>عدد المرات</th><th>التقييم</th><th>السؤال</th>{% if kind == 'gemini' %}<th>رد Gemini</th>{% endif %}<th>آخر مرة</th><th></th></tr></thead>
       <tbody>
         {% for cluster in clusters %}
         <tr>
           <td>×{{ cluster.count }}</td>
+          <td>
+            {% if cluster.dislikes > 0 %}<span class="channel-badge">⚠️ يحتاج تحسين (👎{{ cluster.dislikes }})</span>
+            {% elif cluster.likes > 0 %}<span class="channel-badge">⭐ مفيد (👍{{ cluster.likes }})</span>
+            {% else %}—{% endif %}
+          </td>
           <td>{{ cluster.label }}</td>
           {% if kind == 'gemini' %}<td>{{ cluster.sample_answer[:90] }}{% if cluster.sample_answer|length > 90 %}...{% endif %}</td>{% endif %}
           <td>{{ cluster.last_seen[:16].replace('T', ' ') }}</td>

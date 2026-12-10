@@ -26,6 +26,11 @@ def suggest(cluster_id):
     menu = menu_search.context_for(menu_search.lookup(cluster["label"]))
     system = SYSTEM.replace("{info}", (get_knowledge() or COMPANY_INFO) + "\n\n" + menu)
     message = "السؤال المتكرر: " + cluster["label"] + "\nأمثلة من صيغ العملاء:\n" + "\n".join("- " + t for t in examples)
+    if cluster.get("dislikes") and cluster.get("sample_answer"):
+        comments = store.cluster_feedback_comments(cluster_id, 3)
+        message += "\n\nرد قديم لم يعجب العملاء (حسّنه وخليه أوضح وأدق):\n" + cluster["sample_answer"]
+        if comments:
+            message += "\nملاحظات العملاء:\n" + "\n".join("- " + c for c in comments)
 
     text, status = gemini_client.generate(system, message)
     if status != "ok":

@@ -173,7 +173,7 @@ def deactivate_user_sessions(user_id: str) -> bool:
 # ------------------------------------------------------------------
 # 3) سجل المحادثات (chat_messages — Postgres Chat Memory & History)
 # ------------------------------------------------------------------
-def insert_message(session_id: str, user_id: str, channel: str, role: str, message: str, source: str = "") -> bool:
+def insert_message(session_id: str, user_id: str, channel: str, role: str, message: str, source: str = "", message_id: str = "") -> bool:
     if not is_enabled() or not message:
         return False
     payload = {
@@ -184,6 +184,8 @@ def insert_message(session_id: str, user_id: str, channel: str, role: str, messa
         "message": message[:4000],
         "source": source[:64],
     }
+    if message_id:
+        payload["message_id"] = message_id[:64]
     try:
         res = requests.post(
             _endpoint("chat_messages"),
@@ -197,6 +199,23 @@ def insert_message(session_id: str, user_id: str, channel: str, role: str, messa
         return True
     except Exception as e:
         print("[supabase] خطأ في حفظ الرسالة:", e)
+        return False
+
+
+def update_message_feedback(message_id: str, rating: int, comment: str = "") -> bool:
+    if not is_enabled() or not message_id:
+        return False
+    try:
+        res = requests.patch(
+            _endpoint("chat_messages"),
+            headers=_headers("return=minimal"),
+            params={"message_id": f"eq.{message_id}"},
+            json={"rating": int(rating), "feedback_comment": (comment or "")[:500]},
+            timeout=config.SUPABASE_TIMEOUT,
+        )
+        return res.ok
+    except Exception as e:
+        print("[supabase] خطأ في حفظ التقييم:", e)
         return False
 
 
