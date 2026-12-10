@@ -69,9 +69,14 @@ def search(message, limit=3):
         if not common:
             continue
         # تشابه موزون: كلمات السؤال المشتركة / كل الكلمات (الكلمات الزيادة بتقلل الثقة)
-        score = sum(weight(w) for w in common) / sum(weight(w) for w in wanted | words)
-        if score > best.get(entry["id"], (0, None))[0]:
-            best[entry["id"]] = (score, entry)
+        sim = sum(weight(w) for w in common) / sum(weight(w) for w in wanted | words)
+        likes = int(entry.get("likes") or 0)
+        dislikes = int(entry.get("dislikes") or 0)
+        # نفضّل الإجابات اللي عجبت العملاء ونقلل ثقة الإجابات اللي جالها تقييم سلبي
+        quality_adj = min(0.10, likes * 0.02) - min(0.25, dislikes * 0.08)
+        adjusted = max(0.0, min(1.0, sim + quality_adj))
+        if adjusted > best.get(entry["id"], (0, None))[0]:
+            best[entry["id"]] = (adjusted, entry)
 
     ranked = sorted(best.values(), key=lambda pair: -pair[0])[:limit]
     return [KbMatch(entry, round(score, 3)) for score, entry in ranked]

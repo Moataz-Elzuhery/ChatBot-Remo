@@ -96,6 +96,14 @@
 .rb-user { background: var(--rb-user); align-self: flex-end; }
 
 .rb-typing { opacity: .7; letter-spacing: 2px; }
+.rb-fb { display: flex; gap: 6px; margin-top: 6px; opacity: .75; }
+.rb-fb button {
+  background: none; border: 1px solid color-mix(in srgb, var(--rb-accent) 25%, transparent);
+  border-radius: 6px; padding: 1px 7px; font-size: 12px; cursor: pointer; color: var(--rb-text);
+}
+.rb-fb button:hover:not(:disabled) { opacity: 1; border-color: var(--rb-accent); }
+.rb-fb button.rb-picked { background: var(--rb-accent); color: var(--rb-on-accent); opacity: 1; }
+.rb-fb button:disabled { cursor: default; }
 
 /* ---------- خانة الكتابة ---------- */
 .rb-form { display: flex; background: var(--rb-input-bg); }

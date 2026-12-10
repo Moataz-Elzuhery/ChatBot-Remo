@@ -23,7 +23,7 @@
   {% if entries %}
   {% for entry in entries %}
   <details class="entry">
-    <summary>{{ entry.question }}{% if not entry.active %} <span class="channel-badge">معطلة</span>{% endif %} <span class="small-note">· اتستخدمت {{ entry.hits }} مرة</span></summary>
+    <summary>{{ entry.question }}{% if not entry.active %} <span class="channel-badge">معطلة</span>{% endif %}{% if entry.dislikes > entry.likes %} <span class="channel-badge">⚠️ يحتاج تحسين</span>{% endif %} <span class="small-note">· اتستخدمت {{ entry.hits }} مرة · 👍 {{ entry.likes }} · 👎 {{ entry.dislikes }}</span></summary>
 
     <form method="post" action="{{ url_for('admin.kb_save', kid=entry.id) }}" class="stack">
       <input type="hidden" name="csrf" value="{{ csrf }}">

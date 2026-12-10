@@ -8,7 +8,9 @@ import threading
 from contextlib import closing
 from datetime import datetime
 
+from chatbot import config
 from chatbot.config import BASE_DIR, LOG_UNANSWERED
+from chatbot.services.kb_rules import contains_price
 from chatbot.services.menu_search import tokenize
 
 DB_FILE = BASE_DIR / "logs" / "chatbot.db"
@@ -50,6 +52,21 @@ CREATE TABLE IF NOT EXISTS kb_entries (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS message_log (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    user_text TEXT NOT NULL,
+    bot_text TEXT NOT NULL,
+    source TEXT NOT NULL,
+    kb_id INTEGER,
+    cluster_id INTEGER,
+    rating INTEGER NOT NULL DEFAULT 0,      -- 1 = مفيد، -1 = غير مفيد، 0 = بدون تقييم
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_message_log_user ON message_log (user_id, created_at DESC);
 """
 
 
@@ -61,7 +78,11 @@ def connect():
     # أعمدة اتضافت بعد النسخة الأولى: بنضيفها لو القاعدة قديمة
     _add_column(db, "clusters", "kind", "TEXT NOT NULL DEFAULT 'unanswered'")   # unanswered / gemini
     _add_column(db, "clusters", "sample_answer", "TEXT NOT NULL DEFAULT ''")    # آخر رد Gemini على المجموعة
+    _add_column(db, "clusters", "likes", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(db, "clusters", "dislikes", "INTEGER NOT NULL DEFAULT 0")
     _add_column(db, "kb_entries", "hits", "INTEGER NOT NULL DEFAULT 0")         # كام مرة اتستخدمت
+    _add_column(db, "kb_entries", "likes", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(db, "kb_entries", "dislikes", "INTEGER NOT NULL DEFAULT 0")
     db.commit()
     return db
 
@@ -171,9 +192,12 @@ def record_gemini_answer(text, answer, user_id="local"):
 # 2) قراءة المجموعات (للمراجعة)
 # ------------------------------------------------------------------
 def list_clusters(status="open", kind="unanswered", limit=200):
-    return _query("SELECT id, label, count, status, kind, sample_answer, last_seen FROM clusters "
-                  "WHERE status = ? AND kind = ? ORDER BY count DESC, last_seen DESC LIMIT ?",
-                  (status, kind, limit))
+    return _query(
+        "SELECT id, label, count, status, kind, sample_answer, likes, dislikes, last_seen FROM clusters "
+        "WHERE status = ? AND kind = ? "
+        "ORDER BY (dislikes > 0) DESC, likes DESC, count DESC, last_seen DESC LIMIT ?",
+        (status, kind, limit),
+    )
 
 
 top_clusters = lambda limit=20, status="open": list_clusters(status, "unanswered", limit)   # الاسم القديم
@@ -185,7 +209,7 @@ def status_counts(kind="unanswered"):
 
 
 def get_cluster(cluster_id):
-    rows = _query("SELECT id, label, count, status, kind, sample_answer, first_seen, last_seen "
+    rows = _query("SELECT id, label, count, status, kind, sample_answer, likes, dislikes, first_seen, last_seen "
                   "FROM clusters WHERE id = ?", (cluster_id,))
     return rows[0] if rows else None
 
@@ -216,8 +240,10 @@ def save_draft(cluster_id, answer, source):
 # 4) قاعدة المعرفة (الإجابات المعتمدة بس)
 # ------------------------------------------------------------------
 def list_kb():
-    return _query("SELECT id, question, variants, answer, cluster_id, active, hits, updated_at FROM kb_entries "
-                  "ORDER BY active DESC, updated_at DESC")
+    return _query(
+        "SELECT id, question, variants, answer, cluster_id, active, hits, likes, dislikes, updated_at "
+        "FROM kb_entries ORDER BY active DESC, updated_at DESC"
+    )
 
 
 def add_kb(question, variants, answer, cluster_id=None):
@@ -257,3 +283,115 @@ def approve_cluster(cluster_id, question, variants, answer):
     set_cluster_status(cluster_id, "answered")
     _write("DELETE FROM drafts WHERE cluster_id = ?", (cluster_id,))
     return kb_id
+
+
+# ------------------------------------------------------------------
+# 5) سجل المحادثات وردود فعل العملاء والتعلم التكيفي (Feedback Learning)
+# ------------------------------------------------------------------
+def log_exchange(msg_id, session_id, user_id, user_text, bot_text, source, kb_id=None, cluster_id=None):
+    """بيحفظ كل سؤال ورد في SQLite لربطه بتقييم العميل (صريح أو تلقائي)."""
+    channel, _ = split_user(user_id)
+    _write(
+        "INSERT OR REPLACE INTO message_log "
+        "(id, session_id, user_id, channel, user_text, bot_text, source, kb_id, cluster_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (msg_id, session_id, user_id, channel, user_text[:1000], bot_text[:2000], source[:64],
+         kb_id, cluster_id, _now_precise()),
+    )
+
+
+def get_last_exchange(user_id):
+    rows = _query(
+        "SELECT id, session_id, user_id, user_text, bot_text, source, kb_id, cluster_id, rating "
+        "FROM message_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 1",
+        (user_id,),
+    )
+    return rows[0] if rows else None
+
+
+def cluster_feedback_comments(cluster_id, limit=5):
+    return [
+        r["comment"]
+        for r in _query(
+            "SELECT comment FROM message_log WHERE cluster_id = ? AND rating = -1 AND comment != '' "
+            "ORDER BY created_at DESC LIMIT ?",
+            (cluster_id, limit),
+        )
+    ]
+
+
+def record_feedback(msg_id, rating, comment=""):
+    """بيسجل تقييم العميل (+1 أو -1) ويحدث جودة الإجابة ويطبّق التعلّم التلقائي الآمن."""
+    rating = 1 if int(rating) > 0 else -1
+    comment = (comment or "").strip()[:500]
+    auto_learned = False
+    promoted_kb_id = None
+
+    with _lock, closing(connect()) as db:
+        row = db.execute(
+            "SELECT id, user_text, bot_text, source, kb_id, cluster_id, rating FROM message_log WHERE id = ?",
+            (msg_id,),
+        ).fetchone()
+        if row is None:
+            return None
+
+        old_rating = int(row["rating"] or 0)
+        if old_rating == rating and not comment:
+            return {"ok": True, "auto_learned": False, "kb_id": row["kb_id"]}
+
+        db.execute("UPDATE message_log SET rating = ?, comment = ? WHERE id = ?", (rating, comment, msg_id))
+
+        like_delta = (1 if rating == 1 else 0) - (1 if old_rating == 1 else 0)
+        dislike_delta = (1 if rating == -1 else 0) - (1 if old_rating == -1 else 0)
+
+        if row["kb_id"]:
+            db.execute(
+                "UPDATE kb_entries SET likes = MAX(0, likes + ?), dislikes = MAX(0, dislikes + ?), updated_at = ? "
+                "WHERE id = ?",
+                (like_delta, dislike_delta, _now_precise(), row["kb_id"]),
+            )
+
+        if row["cluster_id"]:
+            db.execute(
+                "UPDATE clusters SET likes = MAX(0, likes + ?), dislikes = MAX(0, dislikes + ?), "
+                "status = CASE WHEN ? < 0 AND status = 'answered' THEN 'open' ELSE status END "
+                "WHERE id = ?",
+                (like_delta, dislike_delta, rating, row["cluster_id"]),
+            )
+            cl = db.execute(
+                "SELECT id, label, kind, status, sample_answer, likes, dislikes FROM clusters WHERE id = ?",
+                (row["cluster_id"],),
+            ).fetchone()
+            min_likes = config.AUTO_LEARN_MIN_LIKES
+            if (
+                cl
+                and min_likes > 0
+                and cl["kind"] == "gemini"
+                and cl["status"] == "open"
+                and cl["likes"] >= min_likes
+                and cl["dislikes"] == 0
+                and cl["sample_answer"]
+                and not contains_price(cl["sample_answer"])
+            ):
+                examples = [
+                    r["text"]
+                    for r in db.execute(
+                        "SELECT text FROM questions WHERE cluster_id = ? ORDER BY id DESC LIMIT 10",
+                        (cl["id"],),
+                    )
+                ]
+                variants = "\n".join(dict.fromkeys(examples))
+                now_p = _now_precise()
+                cur = db.execute(
+                    "INSERT INTO kb_entries (question, variants, answer, cluster_id, likes, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (cl["label"], variants, cl["sample_answer"], cl["id"], cl["likes"], now_p, now_p),
+                )
+                promoted_kb_id = cur.lastrowid
+                db.execute("UPDATE clusters SET status = 'answered' WHERE id = ?", (cl["id"],))
+                db.execute("DELETE FROM drafts WHERE cluster_id = ?", (cl["id"],))
+                auto_learned = True
+                print(f"[auto-learn] اتعتمد رد Gemini تلقائياً في الـ RAG بعد {cl['likes']} تقييمات إيجابية: {cl['label'][:50]}")
+
+        db.commit()
+        return {"ok": True, "auto_learned": auto_learned, "kb_id": promoted_kb_id or row["kb_id"]}

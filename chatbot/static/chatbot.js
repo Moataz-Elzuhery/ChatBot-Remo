@@ -57,10 +57,38 @@
     });
   }
 
-  function addMessage(text, who) {
+  function sendFeedback(msgId, rating, bar, chosenBtn) {
+    var btns = bar.querySelectorAll("button");
+    btns.forEach(function (b) { b.disabled = true; });
+    chosenBtn.classList.add("rb-picked");
+    fetch("/chat/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message_id: msgId, rating: rating, user_id: visitorId(), channel: "web" }),
+    }).catch(function () {});
+  }
+
+  function addMessage(text, who, msgId) {
     var div = document.createElement("div");
     div.className = "rb-msg " + (who === "user" ? "rb-user" : "rb-bot");
     fillText(div, text);
+    if (who === "bot" && msgId) {
+      var bar = document.createElement("div");
+      bar.className = "rb-fb";
+      var up = document.createElement("button");
+      up.type = "button";
+      up.textContent = "👍";
+      up.setAttribute("aria-label", "رد مفيد");
+      var down = document.createElement("button");
+      down.type = "button";
+      down.textContent = "👎";
+      down.setAttribute("aria-label", "رد غير مفيد");
+      up.addEventListener("click", function () { sendFeedback(msgId, 1, bar, up); });
+      down.addEventListener("click", function () { sendFeedback(msgId, -1, bar, down); });
+      bar.appendChild(up);
+      bar.appendChild(down);
+      div.appendChild(bar);
+    }
     messages.appendChild(div);
     messages.scrollTop = messages.scrollHeight;
     return div;
@@ -100,7 +128,7 @@
       .then(function (res) { return res.json(); })
       .then(function (data) {
         typing.remove();
-        addMessage(data.reply, "bot");
+        addMessage(data.reply, "bot", data.message_id);
       })
       .catch(function () {
         typing.remove();

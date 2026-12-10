@@ -9,7 +9,7 @@ from flask import Blueprint, jsonify, request
 
 from chatbot.config import MAX_MESSAGE_LENGTH
 from chatbot.routes import get_client_ip
-from chatbot.services import conversation, media_understanding, reply_engine
+from chatbot.services import conversation, media_understanding, reply_engine, store, supabase_client
 from chatbot.services.speech import to_speech
 
 bp = Blueprint("flutter", __name__, url_prefix="/api/flutter")
@@ -113,9 +113,26 @@ def chat():
         "speech": to_speech(result["reply"]),
         "session_id": result["session_id"],
         "source": result["source"],
+        "message_id": result["message_id"],
     }
     payload.update(extra)
     return jsonify(payload)
+
+
+@bp.route("/feedback", methods=["POST"])
+def feedback():
+    """تقييم رد البوت من Flutter (+1 مفيد / -1 غير مفيد) للتعلّم وتحسين الردود."""
+    data = request.get_json(silent=True) or {}
+    msg_id = str(data.get("message_id", "")).strip()[:64]
+    rating = data.get("rating")
+    if not msg_id or rating not in (1, -1, "1", "-1"):
+        return jsonify({"error": "message_id and rating (1 or -1) are required"}), 400
+    comment = str(data.get("comment", ""))[:500]
+    res = store.record_feedback(msg_id, int(rating), comment=comment)
+    if res is None:
+        return jsonify({"error": "message_id not found"}), 404
+    supabase_client.update_message_feedback(msg_id, int(rating), comment=comment)
+    return jsonify({"status": "ok", "auto_learned": res["auto_learned"]})
 
 
 @bp.route("/history", methods=["GET"])
