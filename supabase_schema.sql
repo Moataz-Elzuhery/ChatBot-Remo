@@ -52,14 +52,21 @@ CREATE TABLE IF NOT EXISTS public.chat_messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON public.chat_messages (session_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_chat_messages_user ON public.chat_messages (user_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_chat_messages_msgid ON public.chat_messages (message_id);
-
--- ترقية آمنة لو الجداول موجودة بالفعل
+-- ترقية الجدول القديم قبل إنشاء Index
 ALTER TABLE public.chat_messages ADD COLUMN IF NOT EXISTS message_id TEXT;
 ALTER TABLE public.chat_messages ADD COLUMN IF NOT EXISTS rating SMALLINT NOT NULL DEFAULT 0;
 ALTER TABLE public.chat_messages ADD COLUMN IF NOT EXISTS feedback_comment TEXT NOT NULL DEFAULT '';
+
+-- إنشاء Index بعد التأكد من وجود الأعمدة
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session
+    ON public.chat_messages (session_id, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_user
+    ON public.chat_messages (user_id, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_msgid
+    ON public.chat_messages (message_id);
+
 
 -- تصاريح service_role (لازم تتنفذ عشان Flask يقدر يقرا ويكتب بأمان مع تفعيل RLS)
 GRANT USAGE ON SCHEMA public TO service_role;
