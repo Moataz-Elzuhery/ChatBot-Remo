@@ -105,6 +105,32 @@
 .rb-fb button.rb-picked { background: var(--rb-accent); color: var(--rb-on-accent); opacity: 1; }
 .rb-fb button:disabled { cursor: default; }
 
+.rb-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: 92%;
+}
+.rb-quick button {
+  background: var(--rb-panel);
+  color: var(--rb-accent);
+  border: 1px solid color-mix(in srgb, var(--rb-accent) 45%, transparent);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.rb-quick button:hover,
+.rb-quick button:focus-visible {
+  background: var(--rb-accent);
+  color: var(--rb-on-accent);
+  border-color: var(--rb-accent);
+  outline: none;
+}
+
 /* ---------- خانة الكتابة ---------- */
 .rb-form { display: flex; background: var(--rb-input-bg); }
 .rb-form input {

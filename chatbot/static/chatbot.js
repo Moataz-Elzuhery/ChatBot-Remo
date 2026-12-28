@@ -19,7 +19,7 @@
   var html =
     '<button id="rb-launcher" aria-label="افتح الشات">💬</button>' +
     '<div id="rb-box" role="dialog" aria-label="شات ريماس لاند">' +
-    '  <div class="rb-head"><span>اسأل ريماس لاند</span>' +
+    '  <div class="rb-head"><span>ريمو — مساعد ريماس لاند</span>' +
     '  <button id="rb-close" aria-label="اقفل">×</button></div>' +
     '  <div id="rb-messages"></div>' +
     '  <form class="rb-form" id="rb-form" autocomplete="off">' +
@@ -99,27 +99,35 @@
     return div;
   }
 
-  function toggle() {
-    box.classList.toggle("open");
-    if (box.classList.contains("open")) {
-      if (!greeted) {
-        addMessage("أهلاً بيك 👋 اسألني عن ريماس لاند، الخدمات، أو إزاي تتواصل معانا.", "bot");
-        greeted = true;
-      }
-      input.focus();
-    }
+  function removeQuickReplies() {
+    var old = messages.querySelector(".rb-quick");
+    if (old) old.remove();
   }
 
-  launcher.addEventListener("click", toggle);
-  document.getElementById("rb-close").addEventListener("click", toggle);
+  function showQuickReplies() {
+    removeQuickReplies();
+    var items = [
+      { label: "أحدث العروض", query: "إيه أحدث العروض عندكم؟" },
+      { label: "المنتجات والأسعار", query: "عندكم منتجات إيه؟" },
+      { label: "إزاي أطلب؟", query: "إزاي أطلب أوردر؟" },
+      { label: "الفروع والتواصل", query: "فين فروعكم وإزاي أتواصل معاكم؟" },
+    ];
+    var wrap = document.createElement("div");
+    wrap.className = "rb-quick";
+    items.forEach(function (item) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = item.label;
+      btn.addEventListener("click", function () { sendText(item.query); });
+      wrap.appendChild(btn);
+    });
+    messages.appendChild(wrap);
+    messages.scrollTop = messages.scrollHeight;
+  }
 
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
-    var text = input.value.trim();
-    if (!text) return;
-
+  function sendText(text) {
+    removeQuickReplies();
     addMessage(text, "user");
-    input.value = "";
     sendBtn.disabled = true;
 
     var typing = addMessage("...", "bot");
@@ -144,9 +152,36 @@
         micBtn.disabled = false;
         input.focus();
       });
+  }
+
+  function toggle() {
+    box.classList.toggle("open");
+    if (box.classList.contains("open")) {
+      if (!greeted) {
+        addMessage(
+          "أهلاً بحضرتك في ريماس لاند! أنا ريمو، مساعدك الشخصي هنا ❤️\nيسعدني أساعد حضرتك في أسعار المنتجات، أحدث العروض، أو خطوات الطلب في ثواني. تحب نبدأ بإيه يا فندم؟",
+          "bot"
+        );
+        showQuickReplies();
+        greeted = true;
+      }
+      input.focus();
+    }
+  }
+
+  launcher.addEventListener("click", toggle);
+  document.getElementById("rb-close").addEventListener("click", toggle);
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    sendText(text);
   });
 
   function sendAudioBlob(blob, mime) {
+    removeQuickReplies();
     var userBubble = addMessage("🎤 رسالة صوتية...", "user");
     sendBtn.disabled = true;
     micBtn.disabled = true;
@@ -215,6 +250,7 @@
             if (blob.size > 0) sendAudioBlob(blob, mime);
           };
           recorder.start();
+          removeQuickReplies();
           micBtn.classList.add("recording");
           micBtn.textContent = "⏹";
           input.disabled = true;

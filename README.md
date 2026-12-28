@@ -9,8 +9,9 @@
 ![Flask](https://img.shields.io/badge/Flask-3.0-000000?style=for-the-badge&logo=flask&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 ![Gemini](https://img.shields.io/badge/AI-Gemini%20API-4285F4?style=for-the-badge&logo=google&logoColor=white)
-![Tests](https://img.shields.io/badge/Self%20Check-61%2F61%20Passing-0E9F86?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Self%20Check-89%2F89%20Passing-0E9F86?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-Active%20Development-D9822B?style=for-the-badge)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge)](LICENSE)
 
 [التشغيل السريع](#التشغيل-خطوة-بخطوة) • [المعمارية](#المعمارية-وتدفق-الرسائل) • [الداشبورد والـ RAG](#لوحة-المتابعة-ونظام-التعلم-rag) • [الـ API والقنوات](#الربط-مع-القنوات-والـ-api) • [الإعدادات](#إعدادات-البيئة-env) • [قابلية التطوير](#قابلية-التطوير-والتوسع) • [حل المشاكل](#حلول-سريعة-لأشهر-المشاكل)
 
@@ -373,6 +374,12 @@ remasland-chatbot/
 | **تعديل `.env` لم يُطبّق في Docker** | Docker يقرأ `.env` عند إنشاء الكونتينر — شغّل `docker compose up -d --force-recreate`. |
 
 </details>
+
+---
+
+## الترخيص (License)
+
+هذا المشروع مرخّص تحت رخصة **[Apache License 2.0](LICENSE)** — راجع ملف **[NOTICE](NOTICE)** لتفاصيل حقوق الملكية واستثناء العلامات التجارية.
 
 ---
 
