@@ -194,8 +194,18 @@ def insert_message(session_id: str, user_id: str, channel: str, role: str, messa
             timeout=config.SUPABASE_TIMEOUT,
         )
         if not res.ok:
-            print("[supabase] فشل حفظ الرسالة:", res.status_code, res.text[:200])
-            return False
+            if res.status_code == 400 and "message_id" in res.text and "message_id" in payload:
+                print("[supabase] عمود message_id غير موجود — يرجى تنفيذ supabase_schema.sql في SQL Editor. سيتم الحفظ بدونه مؤقتاً.")
+                payload.pop("message_id", None)
+                res = requests.post(
+                    _endpoint("chat_messages"),
+                    headers=_headers("return=minimal"),
+                    json=payload,
+                    timeout=config.SUPABASE_TIMEOUT,
+                )
+            if not res.ok:
+                print("[supabase] فشل حفظ الرسالة:", res.status_code, res.text[:200])
+                return False
         return True
     except Exception as e:
         print("[supabase] خطأ في حفظ الرسالة:", e)

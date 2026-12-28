@@ -1,11 +1,12 @@
 import hmac
+import mimetypes
 import os
 
 from flask import Blueprint, jsonify, render_template, request
 
 from chatbot import config
 from chatbot.config import MAX_MESSAGE_LENGTH
-from chatbot.services import reply_engine, store, supabase_client
+from chatbot.services import media_understanding, reply_engine, store, supabase_client
 from chatbot.services.speech import to_speech
 
 bp = Blueprint("main", __name__)
@@ -74,14 +75,33 @@ def who_is_asking(data, client_ip: str = ""):
 
 @bp.route("/chat", methods=["POST"])
 def chat():
-    data = request.get_json(silent=True) or {}
+    is_multipart = bool(request.files) or (request.content_type and "multipart/form-data" in request.content_type)
+    data = request.form.to_dict() if is_multipart else (request.get_json(silent=True) or {})
     if not _chat_authorized(data):
         return jsonify({"error": "unauthorized"}), 401
     client_ip = get_client_ip()
+    user_id = who_is_asking(data, client_ip)
     message = str(data.get("message", ""))[:MAX_MESSAGE_LENGTH]
-    res = reply_engine.answer_detailed(message, who_is_asking(data, client_ip), client_ip=client_ip)
+    extra = {}
+
+    if "audio" in request.files:
+        f = request.files["audio"]
+        raw = f.read(media_understanding.MAX_MEDIA_BYTES + 1)
+        mime = (f.mimetype or "").strip().lower()
+        if not mime or mime == "application/octet-stream":
+            mime = mimetypes.guess_type(f.filename or "")[0] or "audio/webm"
+        understood, status = media_understanding.transcribe_audio(raw, mime, user_id=user_id, client_ip=client_ip)
+        if status != "ok":
+            err = media_understanding.error_message(status, is_audio=True)
+            return jsonify({"reply": err, "speech": to_speech(err), "message_id": ""})
+        message = understood
+        extra["transcript"] = understood
+
+    res = reply_engine.answer_detailed(message, user_id, client_ip=client_ip)
     # reply = النص المكتوب. speech = نسخة مناسبة للقراءة بصوت عالي. message_id = للتقييم
-    return jsonify({"reply": res["reply"], "speech": to_speech(res["reply"]), "message_id": res["message_id"]})
+    payload = {"reply": res["reply"], "speech": to_speech(res["reply"]), "message_id": res["message_id"]}
+    payload.update(extra)
+    return jsonify(payload)
 
 
 @bp.route("/chat/feedback", methods=["POST"])

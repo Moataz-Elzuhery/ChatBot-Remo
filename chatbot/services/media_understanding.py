@@ -56,6 +56,8 @@ def _validate(data: bytes, mime_type: str, allowed: set, user_id: str, client_ip
 
 def transcribe_audio(data: bytes, mime_type: str, user_id: str = "local", client_ip: str = ""):
     """بتحوّل الصوت لنص عربي. بترجع (النص أو None، الحالة)."""
+    if normalize_mime(mime_type) == "video/webm":
+        mime_type = "audio/webm"
     clean_mime, status = _validate(data, mime_type, ALLOWED_AUDIO, user_id, client_ip)
     if status != "ok":
         return None, status
