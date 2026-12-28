@@ -19,6 +19,7 @@ def get_dashboard_path() -> str:
 
 def create_app():
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # حد أقصى 8 ميجا لحماية السيرفر من الطلبات الضخمة
 
     allowed_raw = os.getenv("ALLOWED_ORIGINS")
     allowed_origins = (

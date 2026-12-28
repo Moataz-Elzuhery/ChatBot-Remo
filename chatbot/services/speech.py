@@ -11,8 +11,6 @@ def to_speech(text, limit=LIMIT):
     for line in text.splitlines():
         if not line.strip() or line.startswith("   "):          # سطور التفاصيل الطويلة (مكونات العروض) مش بتتقرا
             continue
-        if line.strip().startswith("الأسعار حسب المنيو"):         # ملحوظة الأسعار مكتوبة بس
-            continue
         sentences.append(line.strip().lstrip("•").strip().rstrip(".:،"))
     speech = ". ".join(s for s in sentences if s)
 

@@ -227,9 +227,9 @@ with patch.object(gemini_client, "ask", return_value=(None, "error")), \
 
 print("\n--- النسخة الصوتية للرد (للتطبيق) ---")
 offers_text = answer("ايه العروض المميزة عندكم", "voice:1")[0] if False else None
-sample = "بالتأكيد يا فندم:\n• زبادي يوناني: 36 جنيه\n   تفاصيل طويلة جداً للمكونات\nالأسعار حسب المنيو الحالي وقد تتغير، وللتأكيد يمكن لحضرتك التواصل مع الخط الساخن 15446."
+sample = "بالتأكيد يا فندم:\n• زبادي يوناني: 36 جنيه\n   تفاصيل طويلة جداً للمكونات"
 spoken = to_speech(sample)
-check("الصوت: من غير نقط وسطور التفاصيل وملحوظة الأسعار", "•" not in spoken and "تفاصيل طويلة" not in spoken and "الأسعار حسب" not in spoken and "36 جنيه" in spoken, spoken)
+check("الصوت: من غير نقط وسطور التفاصيل", "•" not in spoken and "تفاصيل طويلة" not in spoken and "36 جنيه" in spoken, spoken)
 phones = to_speech("كلم الخط الساخن 15446 أو 0122560550 أو remaslandeg.com أو Info@remaslandeg.com")
 check("الصوت: الأرقام رقم رقم، والموقع والإيميل بيتقروا صح", "1 5 4 4 6" in phones and "موقع ريماس لاند" in phones and "@" not in phones, phones)
 long_speech = to_speech(". ".join(["جملة رقم %d فيها كلام كتير" % i for i in range(60)]))
@@ -501,9 +501,51 @@ client.post("/chat/feedback", json={"message_id": r_neg["message_id"], "rating":
 kb_now = [e for e in store.list_kb() if "التدوير" in e["question"]]
 check("التقييم السلبي على /chat/feedback اتسجل في الإجابة المعتمدة", bool(kb_now) and kb_now[0]["dislikes"] >= 1, str(kb_now))
 
+# ---------------- فحص إصلاحات ما قبل الإطلاق ----------------
+print("\n--- فحص إصلاحات ما قبل الإطلاق ---")
+import hashlib
+import hmac
+from unittest.mock import MagicMock
+from chatbot.data.company_info import build_knowledge
+
+about_ans = answer("عرفني على شركة ريماس لاند", "pre:1")[0]
+loc_ans = answer("فين فروعكم", "pre:2")[0]
+check("الردود الثابتة بتعرض 70 فرع",
+      "70" in about_ans and "70" in loc_ans,
+      f"about={about_ans[:60]} | loc={loc_ans[:60]}")
+
+price_ans = menu_search.format_answer(menu_search.lookup("بكام الزبادي اليوناني"))
+summary_ans = menu_search.format_answer(menu_search.lookup("الحلويات"))
+offers_ans = menu_search.offers_answer() or ""
+check("ردود المنيو والعروض بتجاوب بالأسعار مباشرة بدون ملاحظات إضافية",
+      "36 جنيه" in price_ans and "15446" not in price_ans and "15446" not in summary_ans and "15446" not in offers_ans,
+      f"price={price_ans[-60:]} | summary={summary_ans[-60:]} | offers={offers_ans[-60:]}")
+
+merged_kb = build_knowledge("بيانات حية من الموقع")
+check("build_knowledge بيدمج معلومات الشركة مع كاش الموقع",
+      all(w in merged_kb for w in ("70 فرع", "5%", "15446", "بيانات حية من الموقع")), merged_kb[:120])
+
+with patch.dict(os.environ, {"WHATSAPP_APP_SECRET": ""}), patch.object(wa_channel, "WA_APP_SECRET", ""):
+    check("واتساب signature_ok يرفض الطلب لما WHATSAPP_APP_SECRET فاضي",
+          wa_channel.signature_ok(b"body", "") is False)
+
+with patch.dict(os.environ, {"WHATSAPP_APP_SECRET": "wa-secret"}):
+    valid_sig = "sha256=" + hmac.new(b"wa-secret", b"hello", hashlib.sha256).hexdigest()
+    check("واتساب signature_ok يرفض التوقيع الغلط ويقبل الصحيح",
+          wa_channel.signature_ok(b"hello", "sha256=bad") is False
+          and wa_channel.signature_ok(b"hello", valid_sig) is True)
+
+r_fail = MagicMock(ok=False, status_code=400, text='{"message":"Could not find the \'message_id\' column"}')
+r_ok = MagicMock(ok=True, status_code=201, text="")
+with patch.object(supabase_client, "is_enabled", return_value=True), \
+        patch.object(supabase_client.requests, "post", side_effect=[r_fail, r_ok]) as mock_post:
+    saved = supabase_client.insert_message("s1", "u1", "app", "user", "مرحبا", source="test", message_id="m123")
+    check("Supabase insert_message بيعيد المحاولة بدون message_id لو العمود لسه ماتضافش",
+          saved is True and mock_post.call_count == 2 and "message_id" not in mock_post.call_args_list[1].kwargs["json"],
+          f"saved={saved} calls={mock_post.call_count}")
+
 passed = sum(results)
 print(f"\nالنتيجة: {passed} من {len(results)} نجحوا")
-print("ملحوظة: البوت لسه مابيتعلمش من المحادثات (المراجعة والـ RAG في المرحلتين 2 و3).")
 
 if "--live" in sys.argv:
     if not gemini_client.is_enabled():

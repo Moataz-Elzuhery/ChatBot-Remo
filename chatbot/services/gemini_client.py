@@ -4,7 +4,7 @@ import time
 import requests
 
 from chatbot.config import GEMINI_API_KEY, GEMINI_MODELS, GEMINI_TIMEOUT, GEMINI_URL
-from chatbot.data.company_info import COMPANY_INFO, build_system_prompt
+from chatbot.data.company_info import build_knowledge, build_system_prompt
 from chatbot.services.website_knowledge import get_knowledge
 
 # أكواد معناها "مشكلة مؤقتة عند جوجل أو الحصة خلصت": بنجرب موديل تاني
@@ -99,7 +99,7 @@ def generate(system_prompt: str, message: str, history=None):
 
 def ask(message: str, menu_context: str = "", history=None, first_message: bool = True):
     """رد على عميل: بترجع (الرد، الحالة). الحالة: ok / unsure / error."""
-    prompt = build_system_prompt(get_knowledge() or COMPANY_INFO, menu_context, first_message)
+    prompt = build_system_prompt(build_knowledge(get_knowledge()), menu_context, first_message)
     text, status = generate(prompt, message, history)
     if status != "ok":
         return None, "error"

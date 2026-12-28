@@ -1,5 +1,5 @@
 # اقتراح إجابة بـ Gemini لسؤال متكرر. بيكتب مسودة بس، والمسؤول هو اللي بيراجعها ويعتمدها.
-from chatbot.data.company_info import COMPANY_INFO
+from chatbot.data.company_info import build_knowledge
 from chatbot.services import gemini_client, menu_search, store
 from chatbot.services.website_knowledge import get_knowledge
 
@@ -24,7 +24,7 @@ def suggest(cluster_id):
 
     examples = list(dict.fromkeys(e["text"] for e in store.cluster_examples(cluster_id, 6)))
     menu = menu_search.context_for(menu_search.lookup(cluster["label"]))
-    system = SYSTEM.replace("{info}", (get_knowledge() or COMPANY_INFO) + "\n\n" + menu)
+    system = SYSTEM.replace("{info}", build_knowledge(get_knowledge()) + "\n\n" + menu)
     message = "السؤال المتكرر: " + cluster["label"] + "\nأمثلة من صيغ العملاء:\n" + "\n".join("- " + t for t in examples)
     if cluster.get("dislikes") and cluster.get("sample_answer"):
         comments = store.cluster_feedback_comments(cluster_id, 3)

@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import os
 import threading
 from collections import deque
 
@@ -14,13 +15,14 @@ from chatbot.services.whatsapp_client import download_media, send_text
 BluePrint = Blueprint("whatsapp", __name__)
 
 _seen = deque(maxlen=1000)
+_seen_lock = threading.Lock()
 
 
 def signature_ok(raw_body: bytes, header: str) -> bool:
-
-    if not WA_APP_SECRET:
-        return True
-    expected = "sha256=" + hmac.new(WA_APP_SECRET.encode(), raw_body, hashlib.sha256).hexdigest()
+    secret = os.getenv("WHATSAPP_APP_SECRET", WA_APP_SECRET).strip()
+    if not secret:
+        return False
+    expected = "sha256=" + hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected.encode(), (header or "").encode())
 
 
@@ -58,9 +60,11 @@ def process_payload(payload: dict):
 
 def handle_message(msg: dict):
     msg_id = msg.get("id")
-    if msg_id in _seen:
-        return
-    _seen.append(msg_id)
+    if msg_id:
+        with _seen_lock:
+            if msg_id in _seen:
+                return
+            _seen.append(msg_id)
 
     sender = msg.get("from", "")
     if not sender:

@@ -22,8 +22,6 @@ SHEET_NAME = "قاعدة البيانات الموحدة"
 HEADER_ROWS = 2                 # الصف 1 عنوان الشيت، والصف 2 أسماء الأعمدة
 AVAILABLE = {"متاح", "نشط"}      # أي حالة تانية يعني الصنف مش متاح
 
-PRICE_NOTE = "الأسعار حسب المنيو الحالي وقد تتغير، وللتأكيد يمكن لحضرتك التواصل مع الخط الساخن 15446."
-
 # كلمات بتدل إن العميل بيسأل عن السعر
 PRICE_WORDS = {"سعر", "اسعار", "بكام", "كام", "ثمن", "تمن", "تكلفه", "تكاليف", "price"}
 
@@ -387,7 +385,6 @@ def _format_summary(result):
         price_text = f"{_number(low)} جنيه" if low == high else f"من {_number(low)} لـ {_number(high)} جنيه"
         lines.append(f"• {section} ({_count_text(len(prices))}): {price_text}")
     lines.append("اكتب اسم الصنف اللي يهم حضرتك وأقولك سعره بالظبط.")
-    lines.append(PRICE_NOTE)
     return "\n".join(lines)
 
 
@@ -401,7 +398,6 @@ def format_answer(result, limit=5):
     rest = result.total_matches - len(shown)
     if rest > 0:
         lines.append(f"وفيه {rest} أصناف تانية قريبة، اكتب اسم الصنف اللي يهم حضرتك وأقولك سعره.")
-    lines.append(PRICE_NOTE)
     return "\n".join(lines)
 
 
@@ -468,5 +464,4 @@ def offers_answer(limit=4):
             others.append(group)
     if others:
         lines.append("ولو حضرتك مهتم بصنف معين، أقدر أوضح لك الأسعار في: " + "، ".join(others[:3]) + ".")
-    lines.append(PRICE_NOTE)
     return "\n".join(lines)
